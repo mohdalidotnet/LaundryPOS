@@ -1,0 +1,224 @@
+import { ArrowRight, HandCoins, PackageCheck, Pencil, RefreshCw, Search, X } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { errorText, http, list, uuid } from '../api'
+import { useAuth } from '../auth'
+import { date, label, money, qty, today, TRAN_TYPES } from '../format'
+import type { Order } from '../types'
+import { Button, Chips, Empty, Field, Pill, PrintButton, Sheet, Spinner, useLookup, useToast } from '../ui'
+
+const FILTERS = {
+  open: { label: 'In process', params: {} },
+  ready: { label: 'Ready', params: { status: 'READY_TO_DELIVER' } },
+  unpaid: { label: 'Unpaid', params: { payment_status: 'UNPAID' } },
+  partial: { label: 'Part paid', params: { payment_status: 'PARTIAL' } },
+  today: { label: 'Today', params: { order_date_from: today(), order_date_to: today() } },
+  all: { label: 'All', params: {} },
+} as const
+type FilterKey = keyof typeof FILTERS
+const CLOSED = ['DELIVERED', 'CANCELLED']
+const EDITABLE = ['RECEIVED', 'COLLECTED_TAGGED', 'WASHING']
+
+export default function Orders() {
+  const [q, setQ] = useState('')
+  const [filter, setFilter] = useState<FilterKey>('open')
+  const [rows, setRows] = useState<Order[] | null>(null)
+  const [error, setError] = useState('')
+  const [openId, setOpenId] = useState<number | null>(null)
+
+  const load = useCallback(() => {
+    setError('')
+    list<Order>('/orders/', { search: q.trim() || undefined, ordering: '-order_id', page_size: 60, ...FILTERS[filter].params })
+      .then((r) => setRows(filter === 'open' ? r.filter((o) => !CLOSED.includes(o.status)) : r))
+      .catch((e) => { setError(errorText(e)); setRows([]) })
+  }, [q, filter])
+
+  useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t) }, [load])
+
+  return (
+    <div className="page">
+      <div className="page-top">
+        <div className="search"><Search size={18} /><input placeholder="Order no, tag, name or mobile" value={q} onChange={(e) => setQ(e.target.value)} />{q && <button className="icon-btn" onClick={() => setQ('')} aria-label="Clear"><X size={16} /></button>}</div>
+        <button className="icon-btn" onClick={() => { setRows(null); load() }} aria-label="Refresh"><RefreshCw size={18} /></button>
+      </div>
+      <div className="chips scroll-x">{(Object.keys(FILTERS) as FilterKey[]).map((k) => <button key={k} className={`chip ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{FILTERS[k].label}</button>)}</div>
+      {error && <div className="form-error">{error}</div>}
+      {rows === null ? <Spinner /> : !rows.length ? <Empty title="No orders" text="Try another filter or search." /> : (
+        <div className="cards">
+          {rows.map((o) => (
+            <button key={o.order_id} className="card order-card" onClick={() => setOpenId(o.order_id)}>
+              <div className="row"><b>{o.order_no}</b><span className="muted small">Tag {o.tag_code}</span><span className="grow" /><Pill value={o.status} /></div>
+              <div className="row"><span className="grow">{o.customer_name}{o.customer_mobile ? ` · ${o.customer_mobile}` : ''}</span></div>
+              <div className="row small muted"><span>{date(o.order_date)} → {date(o.delivery_on)}</span><span className="grow" />
+                <span>Total {money(o.total_due)}</span>{Number(o.balance) > 0 && <b className="due">Due {money(o.balance)}</b>}</div>
+            </button>
+          ))}
+        </div>
+      )}
+      {openId && <OrderSheet orderId={openId} onClose={() => setOpenId(null)} onChanged={load} />}
+    </div>
+  )
+}
+
+const FLOW = ['COLLECTED_TAGGED', 'WASHING', 'IRONING', 'READY_TO_DELIVER', 'PAYMENTS_DONE']
+const nextStatus = (s: string) => {
+  const at = s === 'RECEIVED' ? 0 : FLOW.indexOf(s)
+  return at >= 0 && at < FLOW.indexOf('READY_TO_DELIVER') ? FLOW[at + 1] : null
+}
+
+/** One order: lines, payments and the counter actions (status, collect, hand over, print). */
+export function OrderSheet({ orderId, onClose, onChanged }: { orderId: number; onClose: () => void; onChanged?: () => void }) {
+  const { can } = useAuth()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const [order, setOrder] = useState<Order | null>(null)
+  const [panel, setPanel] = useState<'collect' | 'handover' | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(() => http.get<Order>(`/orders/${orderId}/`).then(setOrder).catch((e) => { toast.err(e); onClose() }), [orderId, toast, onClose])
+  useEffect(() => { void load() }, [load])
+
+  const changed = (o?: Order) => { if (o) setOrder(o); else void load(); onChanged?.() }
+
+  const advance = async (status: string) => {
+    setBusy(true)
+    try { changed(await http.post<Order>(`/orders/${orderId}/status/`, { status })); toast.ok(`Marked ${label(status).toLowerCase()}`) }
+    catch (e) { toast.err(e) } finally { setBusy(false) }
+  }
+
+  if (!order) return <Sheet title="Order" onClose={onClose}><Spinner /></Sheet>
+  const next = nextStatus(order.status)
+  const closed = CLOSED.includes(order.status)
+  const ready = ['READY_TO_DELIVER', 'PAYMENTS_DONE'].includes(order.status)
+  const lastPayment = order.collections?.filter((c) => c.active).at(-1)
+
+  return (
+    <Sheet wide title={<>{order.order_no} <Pill value={order.status} /></>} onClose={onClose}
+      footer={
+        <div className="action-grid">
+          <PrintButton url={`/orders/${order.order_id}/receipt/`} size="lg" />
+          {Number(order.balance) > 0 && !closed && can('/orders', 'add') && <Button size="lg" variant="success" icon={<HandCoins size={18} />} onClick={() => setPanel('collect')}>Collect {money(order.balance)}</Button>}
+          {next && can('/orders', 'edit') && <Button size="lg" variant="secondary" icon={<ArrowRight size={18} />} loading={busy} onClick={() => advance(next)}>{label(next)}</Button>}
+          {EDITABLE.includes(order.status) && can('/orders', 'edit') && <Button size="lg" variant="secondary" icon={<Pencil size={18} />} onClick={() => navigate(`/orders/${order.order_id}/edit`)}>Edit items</Button>}
+          {ready && can('/deliveries', 'add') && <Button size="lg" icon={<PackageCheck size={18} />} onClick={() => setPanel('handover')}>Deliver</Button>}
+        </div>
+      }>
+      <div className="order-head">
+        <div><b>{order.customer_name}</b><span className="muted">{order.customer_mobile}</span></div>
+        <div className="muted small">Tag {order.tag_code} · {date(order.order_date)} → {date(order.delivery_on)} · {label(order.service_mode)}</div>
+      </div>
+      <table className="lines">
+        <tbody>
+          {order.details?.map((d) => (
+            <tr key={d.order_det_id}><td><b>{d.item_name}</b><div className="muted small">{d.service_name}</div></td><td className="num">{qty(d.nos)} × {money(d.unit_price)}</td><td className="num"><b>{money(d.cost)}</b></td></tr>
+          ))}
+        </tbody>
+      </table>
+      <dl className="kv totals-kv">
+        <dt>Total</dt><dd>{money(order.total_due)}</dd>
+        <dt>Paid</dt><dd>{money(order.advance)}</dd>
+        <dt>Balance</dt><dd><b className={Number(order.balance) > 0 ? 'due' : ''}>{money(order.balance)}</b></dd>
+      </dl>
+      {!!order.collections?.length && (
+        <div className="sub-list">
+          <span className="muted small">Payments</span>
+          {order.collections.filter((c) => c.active).map((c) => <div key={c.collection_id} className="row small"><span>{c.receipt_no}</span><span className="muted">{date(c.business_date)} · {label(c.tran_type)}{c.tran_ref ? ` · ${c.tran_ref}` : ''}</span><span className="grow" /><b>{money(c.collected_amount)}</b></div>)}
+          {lastPayment && <PrintButton url={`/collections/${lastPayment.collection_id}/receipt/`} size="sm" variant="ghost">Print last payment</PrintButton>}
+        </div>
+      )}
+      {panel === 'collect' && <CollectSheet order={order} onClose={() => setPanel(null)} onDone={(o) => { setPanel(null); changed(o) }} />}
+      {panel === 'handover' && <HandoverSheet order={order} onClose={() => setPanel(null)} onDone={() => { setPanel(null); changed() }} />}
+    </Sheet>
+  )
+}
+
+/** Take a payment against an order. Counter staff post to the order; drivers post a collection. */
+export function CollectSheet({ order, onClose, onDone, viaCollections }: { order: Order; onClose: () => void; onDone: (o?: Order) => void; viaCollections?: boolean }) {
+  const toast = useToast()
+  const [amount, setAmount] = useState(String(order.balance))
+  const [mode, setMode] = useState('CASH')
+  const [ref, setRef] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [idem] = useState(uuid)
+  const [receiptId, setReceiptId] = useState<number | null>(null)
+
+  const submit = async () => {
+    const n = Number(amount)
+    if (!(n > 0)) return setError('Enter the amount received.')
+    if (n > Number(order.balance)) return setError(`The balance is only ${money(order.balance)}.`)
+    setBusy(true); setError('')
+    try {
+      const body = { amount: n, tran_type: mode, tran_ref: ref.trim() || null, idempotency_key: idem }
+      if (viaCollections) {
+        const c = await http.post<{ collection_id: number }>('/collections/', { ...body, order_id: order.order_id })
+        setReceiptId(c.collection_id)
+      } else {
+        const o = await http.post<Order>(`/orders/${order.order_id}/collect/`, body)
+        setReceiptId(o.collections?.filter((c) => c.active).at(-1)?.collection_id ?? 0)
+      }
+      toast.ok(`Collected ${money(n)}`)
+    } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
+  }
+
+  if (receiptId !== null) {
+    return (
+      <Sheet title="Payment received" onClose={() => onDone()}
+        footer={<>{receiptId > 0 && <PrintButton url={`/collections/${receiptId}/receipt/`} size="lg" block />}<Button size="lg" block onClick={() => onDone()}>Done</Button></>}>
+        <div className="done"><HandCoins size={48} className="ok-icon" /><h3>{money(amount)}</h3><span className="muted">{order.order_no} · {label(mode)}</span></div>
+      </Sheet>
+    )
+  }
+  return (
+    <Sheet title={`Collect · ${order.order_no}`} onClose={onClose}
+      footer={<Button size="lg" block variant="success" loading={busy} onClick={submit}>Collect {money(amount || 0)}</Button>}>
+      <div className="form">
+        <Field label={`Amount (balance ${money(order.balance)})`}><input className="input input-xl" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></Field>
+        <Field label="Mode"><Chips value={mode} options={TRAN_TYPES} onChange={setMode} render={label} /></Field>
+        {mode !== 'CASH' && <Field label="Reference"><input className="input" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Card / UPI / cheque ref" /></Field>}
+        {error && <div className="form-error">{error}</div>}
+      </div>
+    </Sheet>
+  )
+}
+
+/** Deliver a ready order: hand it over at the counter now, or send it out with a driver (the driver completes it). */
+function HandoverSheet({ order, onClose, onDone }: { order: Order; onClose: () => void; onDone: () => void }) {
+  const toast = useToast()
+  const [how, setHow] = useState<'COUNTER' | 'DRIVER'>('COUNTER')
+  const [who, setWho] = useState(order.customer_name)
+  const [driver, setDriver] = useState('')
+  const [vehicle, setVehicle] = useState('')
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const drivers = useLookup(how === 'DRIVER' ? 'drivers' : undefined)
+  const vehicles = useLookup(how === 'DRIVER' ? 'vehicles' : undefined)
+  const submit = async () => {
+    if (how === 'COUNTER' && !who.trim()) return setError('Enter who received the clothes.')
+    if (how === 'DRIVER' && !driver) return setError('Choose the driver.')
+    setBusy(true); setError('')
+    try {
+      await http.post('/deliveries/', how === 'COUNTER'
+        ? { order_id: order.order_id, delivery_status: 'DELIVERED', received_by_name: who.trim(), notes: notes.trim() || null }
+        : { order_id: order.order_id, delivery_status: 'PENDING', driver_id: Number(driver), vehicle_id: vehicle ? Number(vehicle) : null, notes: notes.trim() || null })
+      toast.ok(how === 'COUNTER' ? `${order.order_no} handed over` : `${order.order_no} sent to the driver`); onDone()
+    } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
+  }
+  return (
+    <Sheet title={`Deliver · ${order.order_no}`} onClose={onClose} footer={<Button size="lg" block loading={busy} onClick={submit}>{how === 'COUNTER' ? 'Confirm hand-over' : 'Send with driver'}</Button>}>
+      <div className="form">
+        <Chips value={how} options={['COUNTER', 'DRIVER']} onChange={(v) => { setHow(v); setError('') }} render={(v) => (v === 'COUNTER' ? 'At the counter' : 'With a driver')} />
+        {Number(order.balance) > 0 && <div className="warn-box">Balance of {money(order.balance)} is still due. {how === 'COUNTER' ? 'Collect it first, or hand over on credit.' : 'The driver can collect it on delivery.'}</div>}
+        {how === 'COUNTER' ? <Field label="Received by"><input className="input" value={who} onChange={(e) => setWho(e.target.value)} /></Field> : (
+          <div className="two">
+            <Field label="Driver *"><select className="input" value={driver} onChange={(e) => setDriver(e.target.value)}><option value="">Choose…</option>{drivers.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select></Field>
+            <Field label="Vehicle"><select className="input" value={vehicle} onChange={(e) => setVehicle(e.target.value)}><option value="">—</option>{vehicles.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select></Field>
+          </div>
+        )}
+        <Field label="Notes"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
+        {error && <div className="form-error">{error}</div>}
+      </div>
+    </Sheet>
+  )
+}
