@@ -333,7 +333,7 @@ export const itemsConfig: ResourceConfig = {
     moneyCol('cost', 'Cost'), { key: 'tax_percent', header: 'Tax %', align: 'right' }, activeCol,
   ],
   fields: [
-    { name: 'item_code', label: 'Item code', required: true, uppercase: true, readOnlyOnEdit: true }, { name: 'item_name', label: 'Item name', required: true },
+    { name: 'item_code', label: 'Item code', uppercase: true, readOnlyOnEdit: true, placeholder: 'Auto', help: 'Leave empty: numbered automatically' }, { name: 'item_name', label: 'Item name', required: true },
     { name: 'local_name', label: 'Local name', placeholder: 'Arabic name', suggest: { from: 'item_name', label: 'Auto', get: suggestLocalName } },
     { name: 'show_order', label: 'Show order', type: 'number', help: 'Items are shown on the sale screen in this order (lowest first). Empty = at the end.',
       validate: (v) => (v === '' || v === null || (Number.isInteger(Number(v)) && Number(v) >= 0) ? null : 'Whole number, 0 or more') },
