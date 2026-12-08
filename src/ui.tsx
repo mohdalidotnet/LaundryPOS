@@ -1,6 +1,6 @@
-import { Crosshair, ExternalLink, Loader2, Printer, Search, X } from 'lucide-react'
+import { Crosshair, ExternalLink, Loader2, MessageCircle, Printer, Search, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { errorText, lookup, pdfUrl, type Option } from './api'
+import { errorText, http, lookup, pdfUrl, type Option } from './api'
 import { mapsUrl } from './format'
 import type { Row } from './types'
 
@@ -98,6 +98,26 @@ export function PrintButton({ url, children = 'Print receipt', size, variant = '
     } catch (e) { toast.err(e) } finally { setBusy(false) }
   }
   return <Button variant={variant} size={size} block={block} icon={<Printer size={18} />} loading={busy} onClick={print}>{children}</Button>
+}
+
+/* ------------------------------------------------------------------ send on WhatsApp: the receipt as a message to the customer */
+/** `url` is /orders/{id}/whatsapp/ or /collections/{id}/whatsapp/. The server writes the receipt as text; WhatsApp
+ *  opens on the customer's WhatsApp number (or mobile) with the text filled in, and the user presses Send. */
+export function WhatsAppButton({ url, children = 'Send on WhatsApp', size, variant = 'secondary', block }: { url: string; children?: ReactNode; size?: BtnProps['size']; variant?: BtnProps['variant']; block?: boolean }) {
+  const [busy, setBusy] = useState(false)
+  const toast = useToast()
+  const send = async () => {
+    // open the tab inside the tap so it is not blocked as a pop-up
+    const tab = window.open('', '_blank')
+    setBusy(true)
+    try {
+      const r = await http.get<{ url: string | null; customer_name: string }>(url)
+      if (!r.url) { tab?.close(); toast.err(`${r.customer_name} has no WhatsApp or mobile number. Add it on the customer first.`); return }
+      if (tab) tab.location.href = r.url
+      else window.location.href = r.url
+    } catch (e) { tab?.close(); toast.err(e) } finally { setBusy(false) }
+  }
+  return <Button variant={variant} size={size} block={block} icon={<MessageCircle size={18} />} loading={busy} onClick={send}>{children}</Button>
 }
 
 /* ------------------------------------------------------------------ inputs */

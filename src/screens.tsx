@@ -8,7 +8,7 @@ import { addressText, CUSTOMER_NATURES, date, label, mapsUrl, money, PAY_MODES, 
 import { ItemIcon } from './icons'
 import { active, activeCol, dateCol, moneyCol, monthEnd, monthStart, title, type Col, type FieldDef, type ResourceConfig } from './resource'
 import type { Row } from './types'
-import { Button, Field, Pill, PrintButton, Sheet, useLookup, useToast } from './ui'
+import { Button, Field, Pill, PrintButton, Sheet, useLookup, useToast, WhatsAppButton } from './ui'
 
 const MOBILE: FieldDef['validate'] = (v) => (!v || /^\+?[0-9 ]{7,18}$/.test(String(v)) ? null : 'Enter a valid phone number')
 const options = (values: string[]) => values.map((v) => ({ value: v, label: label(v) }))
@@ -165,11 +165,13 @@ export const collectionsConfig: ResourceConfig = {
     { key: 'order_no', header: 'Order', render: (r) => title(r.order_no, r.customer_name) },
     { key: 'tran_type', header: 'Mode', render: (r) => label(r.tran_type) },
     { key: 'tran_ref', header: 'Reference', hideOnPhone: true },
+    { key: 'discount_amount', header: 'Discount', align: 'right', render: (r) => (Number(r.discount_amount) > 0 ? money(r.discount_amount) : '—') },
     moneyCol('collected_amount', 'Amount'),
     { key: 'active', header: 'Status', render: (r) => <Pill value={r.active ? 'VALID' : 'VOID'} tone={r.active ? 'paid' : 'cancelled'} /> },
   ],
   fields: [],
-  rowActions: (row) => <PrintButton url={`/collections/${row.collection_id}/receipt/`} size="lg">Print invoice receipt</PrintButton>,
+  rowActions: (row) => <><PrintButton url={`/collections/${row.collection_id}/receipt/`} size="lg">Print invoice receipt</PrintButton>
+    <WhatsAppButton url={`/collections/${row.collection_id}/whatsapp/`} size="lg" /></>,
 }
 
 /* ------------------------------------------------------------------ accounts entries */
@@ -327,7 +329,7 @@ export const itemsConfig: ResourceConfig = {
   title: 'Items', singular: 'Item', endpoint: 'items', idKey: 'item_id', screen: '/catalog', searchPlaceholder: 'Code or name…', ordering: 'show_order',
   columns: [
     { key: 'show_order', header: 'Order', align: 'right' },
-    { key: 'item_name', header: 'Item', primary: true, render: (r) => <div className="row"><ItemIcon icon={r.icon} name={r.item_name} />{title(r.item_name, [r.item_code, r.local_name].filter(Boolean).join(' · '))}</div> },
+    { key: 'item_name', header: 'Item', primary: true, render: (r) => <div className="row"><ItemIcon icon={r.icon} name={r.item_name} size={34} />{title(r.item_name, [r.item_code, r.local_name].filter(Boolean).join(' · '))}</div> },
     moneyCol('cost', 'Cost'), { key: 'tax_percent', header: 'Tax %', align: 'right' }, activeCol,
   ],
   fields: [
@@ -359,13 +361,16 @@ function FillLocalNames({ reload }: { reload: () => void }) {
   )
 }
 export const servicesConfig: ResourceConfig = {
-  title: 'Service types', singular: 'Service type', endpoint: 'service-types', idKey: 'service_type_id', screen: '/catalog',
+  title: 'Service types', singular: 'Service type', endpoint: 'service-types', idKey: 'service_type_id', screen: '/catalog', ordering: 'show_order',
   columns: [
+    { key: 'show_order', header: 'Order', align: 'right' },
     { key: 'service_type_name', header: 'Service', primary: true, render: (r) => title(r.service_type_name, r.service_local_name) },
     { key: 'extra_percent', header: 'Extra %', align: 'right' }, { key: 'reduction_percent', header: 'Reduction %', align: 'right' }, activeCol,
   ],
   fields: [
     { name: 'service_type_name', label: 'Service name', required: true }, { name: 'service_local_name', label: 'Local name' },
+    { name: 'show_order', label: 'Show order', type: 'number', help: 'Services are shown on the sale and price screens in this order (lowest first). Empty = at the end.',
+      validate: (v) => (v === '' || v === null || (Number.isInteger(Number(v)) && Number(v) >= 0) ? null : 'Whole number, 0 or more') },
     { name: 'extra_percent', label: 'Extra charge %', type: 'decimal', required: true, defaultValue: 0 },
     { name: 'reduction_percent', label: 'Reduction %', type: 'decimal', required: true, defaultValue: 0 }, active,
   ],

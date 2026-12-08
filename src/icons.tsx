@@ -23,7 +23,7 @@ export function ItemIcon({ icon, name, size = 28 }: { icon?: string | null; name
 const PRESETS = ['👕', '👔', '👖', '👗', '🧥', '🧣', '🧦', '🧤', '🧢', '👟', '👜', '🛏️', '🧻', '🪟', '🧶', '🧸', '🦺', '🩳', '🧺', '⭐']
 
 /** Shrink a picture to at most `max` px and return it as a WEBP (or PNG) data URL – a few KB. */
-export function shrinkPicture(file: File, max = 96): Promise<string> {
+export function shrinkPicture(file: File, max = 160): Promise<string> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file)
     const img = new Image()
@@ -48,7 +48,7 @@ export function IconInput({ value, name, onChange }: { value: string; name?: str
   return (
     <div className="icon-input">
       <div className="row">
-        <ItemIcon icon={value} name={name} size={44} />
+        <ItemIcon icon={value} name={name} size={56} />
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => file.current?.click()}><ImagePlus size={16} /><span>Upload picture</span></button>
         {value && <button type="button" className="icon-btn" onClick={() => onChange('')} aria-label="Remove icon"><X size={16} /></button>}
         <input ref={file} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={async (e) => {

@@ -7,7 +7,7 @@ import { useAuth } from '../auth'
 import { CustomerField, type Picked } from '../customer'
 import { date, label, money, PAY_MODES, r2, time } from '../format'
 import type { Row } from '../types'
-import { Button, Chips, Empty, Field, Pill, PrintButton, SearchBox, Sheet, Spinner, Tabs, useToast } from '../ui'
+import { Button, Chips, Empty, Field, Pill, PrintButton, SearchBox, Sheet, Spinner, Tabs, useToast, WhatsAppButton } from '../ui'
 
 /* ================================================================== Customer collection */
 interface Invoice { invoice_id: number; invoice_no: string; order_id: number; order_no: string; invoice_date: string; due_date: string | null; invoice_amount: number; paid_amount: number; balance: number; status: string }
@@ -145,6 +145,7 @@ function CollectCreditSheet({ customer, onClose, onDone }: { customer: Picked; o
   const [invoices, setInvoices] = useState<Invoice[] | null>(null)
   const [picked, setPicked] = useState<number[]>([])
   const [amount, setAmount] = useState('')
+  const [discount, setDiscount] = useState('')
   const [mode, setMode] = useState('CASH')
   const [ref, setRef] = useState('')
   const [busy, setBusy] = useState(false)
@@ -163,36 +164,39 @@ function CollectCreditSheet({ customer, onClose, onDone }: { customer: Picked; o
   const toggle = (id: number) => setPicked((p) => {
     const next = p.includes(id) ? p.filter((x) => x !== id) : [...p, id]
     const sel = (invoices ?? []).filter((i) => !next.length || next.includes(i.invoice_id))
-    setAmount(String(r2(sel.reduce((t, i) => t + Number(i.balance), 0))))
+    setAmount(String(Math.max(0, r2(sel.reduce((t, i) => t + Number(i.balance), 0) - Number(discount || 0)))))
     return next
   })
 
   const submit = async () => {
-    const n = Number(amount)
-    if (!(n > 0)) return setError('Enter the amount received.')
-    if (n > due) return setError(`Only ${money(due)} is due on the chosen invoices.`)
+    const n = Number(amount || 0)
+    const d = Number(discount || 0)
+    if (n < 0 || d < 0) return setError('Amount and discount cannot be negative.')
+    if (!(n + d > 0)) return setError('Enter the amount received or a discount.')
+    if (n + d > due + 0.001) return setError(`Only ${money(due)} is due on the chosen invoices.`)
     setBusy(true); setError('')
     try {
       const r = await http.post<{ collections: Row[] }>('/customer-invoices/collect/', {
-        customer_id: customer.value, amount: n, tran_type: mode, tran_ref: ref.trim() || null, invoice_ids: picked, idempotency_key: idem })
-      setReceipts(r.collections); toast.ok(`Collected ${money(n)} from ${customer.label.split(' · ')[0]}`)
+        customer_id: customer.value, amount: n, discount: d, tran_type: mode, tran_ref: ref.trim() || null, invoice_ids: picked, idempotency_key: idem })
+      setReceipts(r.collections); toast.ok(`Collected ${money(n)}${d > 0 ? ` · discount ${money(d)}` : ''} from ${customer.label.split(' · ')[0]}`)
     } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
   }
 
   if (receipts) {
     return (
       <Sheet title="Payment received" onClose={onDone} footer={<Button size="lg" block onClick={onDone}>Done</Button>}>
-        <div className="done"><HandCoins size={48} className="ok-icon" /><h3>{money(amount)}</h3><span className="muted">{customer.label} · {label(mode)}</span></div>
+        <div className="done"><HandCoins size={48} className="ok-icon" /><h3>{money(amount || 0)}</h3><span className="muted">{customer.label} · {label(mode)}{Number(discount) > 0 ? ` · discount ${money(discount)}` : ''}</span></div>
         <div className="sub-list">{receipts.map((c) => (
-          <div key={c.collection_id} className="row small"><span>{c.receipt_no}</span><span className="muted">{c.order_no}</span><span className="grow" /><b>{money(c.collected_amount)}</b>
-            <PrintButton url={`/collections/${c.collection_id}/receipt/`} size="sm" variant="ghost">Print</PrintButton></div>
+          <div key={c.collection_id} className="row small"><span>{c.receipt_no}</span><span className="muted">{c.order_no}{Number(c.discount_amount) > 0 ? ` · disc ${money(c.discount_amount)}` : ''}</span><span className="grow" /><b>{money(c.collected_amount)}</b>
+            <PrintButton url={`/collections/${c.collection_id}/receipt/`} size="sm" variant="ghost">Print</PrintButton>
+            <WhatsAppButton url={`/collections/${c.collection_id}/whatsapp/`} size="sm" variant="ghost">WhatsApp</WhatsAppButton></div>
         ))}</div>
       </Sheet>
     )
   }
   return (
     <Sheet wide title={`Customer collection · ${customer.label}`} onClose={onClose}
-      footer={can('/customer-collections', 'add') && invoices?.length ? <Button size="lg" block variant="success" loading={busy} onClick={submit}>Collect {money(amount || 0)}</Button> : undefined}>
+      footer={can('/customer-collections', 'add') && invoices?.length ? <Button size="lg" block variant="success" loading={busy} onClick={submit}>Collect {money(amount || 0)}{Number(discount) > 0 ? ` + discount ${money(discount)}` : ''}</Button> : undefined}>
       {invoices === null ? <Spinner /> : !invoices.length ? <Empty title="No credit due" text="This customer has no open credit invoices." /> : (
         <div className="form">
           <span className="muted small">Tick invoices to settle only those; otherwise the oldest are settled first.</span>
@@ -207,6 +211,11 @@ function CollectCreditSheet({ customer, onClose, onDone }: { customer: Picked; o
             ))}</tbody>
           </table></div>
           <Field label={`Amount received (due ${money(due)})`}><input className="input input-xl" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} /></Field>
+          <Field label="Discount" hint="Lowers what is due; the amount is set to what is left">
+            <input className="input" inputMode="decimal" placeholder="0.00" value={discount} onChange={(e) => {
+              const d = e.target.value; setDiscount(d)
+              setAmount(String(Math.max(0, r2(due - Number(d || 0)))))
+            }} /></Field>
           <Field label="Mode"><Chips value={mode} options={PAY_MODES} onChange={setMode} render={label} /></Field>
           {mode !== 'CASH' && <Field label="Reference"><input className="input" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Card / Farwan / cheque ref" /></Field>}
         </div>

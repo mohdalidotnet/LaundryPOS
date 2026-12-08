@@ -31,8 +31,9 @@ export interface Order {
   total_item: number; total_due: number; advance: number; balance: number
   payment_status: string; status: string; service_mode: string; inst_name?: string
   details?: OrderLine[]
-  collections?: { collection_id: number; receipt_no: string; collected_amount: number; tran_type: string; tran_ref?: string | null; business_date: string; active: boolean }[]
+  collections?: { collection_id: number; receipt_no: string; collected_amount: number; discount_amount?: number; tran_type: string; tran_ref?: string | null; business_date: string; active: boolean }[]
   deliveries?: Row[]
+  previous_unpaid?: { count: number; total: number; orders: { order_id: number; order_no: string; order_date: string; balance: number }[] }
   credit_invoice?: { invoice_id: number; invoice_no: string; invoice_amount: number; balance: number; status: string } | null
 }
 export interface Delivery {

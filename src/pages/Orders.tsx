@@ -5,7 +5,7 @@ import { errorText, http, list, uuid } from '../api'
 import { useAuth } from '../auth'
 import { date, label, money, nowTime, PAY_MODES, qty, today, TRAN_TYPES } from '../format'
 import type { Order } from '../types'
-import { Button, Chips, Empty, Field, Pill, PrintButton, Sheet, Spinner, useLookup, useToast } from '../ui'
+import { Button, Chips, Empty, Field, Pill, PrintButton, Sheet, Spinner, useLookup, useToast, WhatsAppButton } from '../ui'
 
 const FILTERS = {
   open: { label: 'In process', params: {} },
@@ -97,6 +97,7 @@ export function OrderSheet({ orderId, onClose, onChanged }: { orderId: number; o
       footer={
         <div className="action-grid">
           <PrintButton url={`/orders/${order.order_id}/receipt/`} size="lg" />
+          <WhatsAppButton url={`/orders/${order.order_id}/whatsapp/`} size="lg" />
           {Number(order.balance) > 0 && !closed && can('/orders', 'add') && <Button size="lg" variant="success" icon={<HandCoins size={18} />} onClick={() => setPanel('collect')}>Collect {money(order.balance)}</Button>}
           {next && can('/orders', 'edit') && <Button size="lg" variant="secondary" icon={<ArrowRight size={18} />} loading={busy} onClick={() => advance(next)}>{label(next)}</Button>}
           {EDITABLE.includes(order.status) && can('/orders', 'edit') && <Button size="lg" variant="secondary" icon={<Pencil size={18} />} onClick={() => navigate(`/orders/${order.order_id}/edit`)}>Edit items</Button>}
@@ -118,13 +119,20 @@ export function OrderSheet({ orderId, onClose, onChanged }: { orderId: number; o
         <dt>Total</dt><dd>{money(order.total_due)}</dd>
         <dt>Paid</dt><dd>{money(order.advance)}</dd>
         <dt>Balance</dt><dd><b className={Number(order.balance) > 0 ? 'due' : ''}>{money(order.balance)}</b></dd>
+        {order.status !== 'CANCELLED' && !!order.previous_unpaid?.count && <>
+          <dt>Previous balance ({order.previous_unpaid.count} order{order.previous_unpaid.count === 1 ? '' : 's'})</dt>
+          <dd><b className="due">{money(order.previous_unpaid.total)}</b></dd>
+          <dt><b>Total outstanding</b></dt><dd><b className="due">{money(Math.max(Number(order.balance), 0) + Number(order.previous_unpaid.total))}</b></dd>
+        </>}
       </dl>
+      {order.status !== 'CANCELLED' && !!order.previous_unpaid?.count && <div className="muted small">Previous unpaid: {order.previous_unpaid.orders.map((p) => `${p.order_no} (${money(p.balance)})`).join(', ')}</div>}
       {order.credit_invoice && <div className="warn-box small">On credit · {order.credit_invoice.invoice_no} · due {money(order.credit_invoice.balance)} – collect it on <b>Customer collection</b>.</div>}
       {!!order.collections?.length && (
         <div className="sub-list">
           <span className="muted small">Payments</span>
-          {order.collections.filter((c) => c.active).map((c) => <div key={c.collection_id} className="row small"><span>{c.receipt_no}</span><span className="muted">{date(c.business_date)} · {label(c.tran_type)}{c.tran_ref ? ` · ${c.tran_ref}` : ''}</span><span className="grow" /><b>{money(c.collected_amount)}</b></div>)}
+          {order.collections.filter((c) => c.active).map((c) => <div key={c.collection_id} className="row small"><span>{c.receipt_no}</span><span className="muted">{date(c.business_date)} · {label(c.tran_type)}{c.tran_ref ? ` · ${c.tran_ref}` : ''}{Number(c.discount_amount) > 0 ? ` · discount ${money(c.discount_amount)}` : ''}</span><span className="grow" /><b>{money(c.collected_amount)}</b></div>)}
           {lastPayment && <PrintButton url={`/collections/${lastPayment.collection_id}/receipt/`} size="sm" variant="ghost">Print invoice receipt</PrintButton>}
+          {lastPayment && <WhatsAppButton url={`/collections/${lastPayment.collection_id}/whatsapp/`} size="sm" variant="ghost">Invoice receipt on WhatsApp</WhatsAppButton>}
         </div>
       )}
       {panel === 'collect' && <CollectSheet order={order} onClose={() => setPanel(null)} onDone={(o) => { setPanel(null); changed(o) }} />}
@@ -137,6 +145,7 @@ export function OrderSheet({ orderId, onClose, onChanged }: { orderId: number; o
 export function CollectSheet({ order, onClose, onDone, viaCollections }: { order: Order; onClose: () => void; onDone: (o?: Order) => void; viaCollections?: boolean }) {
   const toast = useToast()
   const [amount, setAmount] = useState(String(order.balance))
+  const [discount, setDiscount] = useState('')
   const [mode, setMode] = useState('CASH')
   const [ref, setRef] = useState('')
   const [busy, setBusy] = useState(false)
@@ -160,12 +169,14 @@ export function CollectSheet({ order, onClose, onDone, viaCollections }: { order
 
   const submit = async () => {
     if (credit) return putOnCredit()
-    const n = Number(amount)
-    if (!(n > 0)) return setError('Enter the amount received.')
-    if (n > Number(order.balance)) return setError(`The balance is only ${money(order.balance)}.`)
+    const n = Number(amount || 0)
+    const d = Number(discount || 0)
+    if (n < 0 || d < 0) return setError('Amount and discount cannot be negative.')
+    if (!(n + d > 0)) return setError('Enter the amount received or a discount.')
+    if (n + d > Number(order.balance) + 0.001) return setError(`Amount + discount exceed the balance of ${money(order.balance)}.`)
     setBusy(true); setError('')
     try {
-      const body = { amount: n, tran_type: mode, tran_ref: ref.trim() || null, idempotency_key: idem }
+      const body = { amount: n, discount: d, tran_type: mode, tran_ref: ref.trim() || null, idempotency_key: idem }
       if (viaCollections) {
         const c = await http.post<{ collection_id: number }>('/collections/', { ...body, order_id: order.order_id })
         setReceiptId(c.collection_id)
@@ -173,7 +184,7 @@ export function CollectSheet({ order, onClose, onDone, viaCollections }: { order
         const o = await http.post<Order>(`/orders/${order.order_id}/collect/`, body)
         setReceiptId(o.collections?.filter((c) => c.active).at(-1)?.collection_id ?? 0)
       }
-      toast.ok(`Collected ${money(n)}`)
+      toast.ok(`Collected ${money(n)}${d > 0 ? ` · discount ${money(d)}` : ''}`)
     } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
   }
 
@@ -188,16 +199,21 @@ export function CollectSheet({ order, onClose, onDone, viaCollections }: { order
   if (receiptId !== null) {
     return (
       <Sheet title="Payment received" onClose={() => onDone()}
-        footer={<>{receiptId > 0 && <PrintButton url={`/collections/${receiptId}/receipt/`} size="lg" block />}<Button size="lg" block onClick={() => onDone()}>Done</Button></>}>
-        <div className="done"><HandCoins size={48} className="ok-icon" /><h3>{money(amount)}</h3><span className="muted">{order.order_no} · {label(mode)}</span></div>
+        footer={<>{receiptId > 0 && <PrintButton url={`/collections/${receiptId}/receipt/`} size="lg" block />}{receiptId > 0 && <WhatsAppButton url={`/collections/${receiptId}/whatsapp/`} size="lg" block />}<Button size="lg" block onClick={() => onDone()}>Done</Button></>}>
+        <div className="done"><HandCoins size={48} className="ok-icon" /><h3>{money(amount || 0)}</h3><span className="muted">{order.order_no} · {label(mode)}{Number(discount) > 0 ? ` · discount ${money(discount)}` : ''}</span></div>
       </Sheet>
     )
   }
   return (
     <Sheet title={`Collect · ${order.order_no}`} onClose={onClose}
-      footer={<Button size="lg" block variant={credit ? 'secondary' : 'success'} loading={busy} onClick={submit}>{credit ? `Put ${money(order.balance)} on credit` : `Collect ${money(amount || 0)}`}</Button>}>
+      footer={<Button size="lg" block variant={credit ? 'secondary' : 'success'} loading={busy} onClick={submit}>{credit ? `Put ${money(order.balance)} on credit` : `Collect ${money(amount || 0)}${Number(discount) > 0 ? ` + discount ${money(discount)}` : ''}`}</Button>}>
       <div className="form">
         {!credit && <Field label={`Amount (balance ${money(order.balance)})`}><input className="input input-xl" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></Field>}
+        {!credit && <Field label="Discount" hint="Lowers the balance; the amount is set to what is left">
+          <input className="input" inputMode="decimal" placeholder="0.00" value={discount} onChange={(e) => {
+            const d = e.target.value; setDiscount(d)
+            setAmount(String(Math.max(0, Math.round((Number(order.balance) - Number(d || 0)) * 100) / 100)))
+          }} /></Field>}
         <Field label="Mode"><Chips value={mode} options={modes} onChange={setMode} render={label} /></Field>
         {credit && <div className="warn-box small">The customer pays later: the balance of <b>{money(order.balance)}</b> goes on their account as a credit invoice, collected on <b>Customer collection</b>.</div>}
         {order.credit_invoice && <div className="muted small">Already on credit ({order.credit_invoice.invoice_no}).</div>}

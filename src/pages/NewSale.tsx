@@ -6,7 +6,7 @@ import { CustomerField, type Picked } from '../customer'
 import { addDays, date, label, money, PAY_MODES, qty, r2 } from '../format'
 import { ItemIcon } from '../icons'
 import type { Booking, Order, PriceMatrix } from '../types'
-import { Button, Chips, Empty, PrintButton, SearchBox, Sheet, Spinner, useToast } from '../ui'
+import { Button, Chips, Empty, PrintButton, SearchBox, Sheet, Spinner, useToast, WhatsAppButton } from '../ui'
 
 /** One cart line. An order has one service type (the backend enforces it); changing the service re-prices every line. */
 interface Line { item_id: number; nos: number }
@@ -41,6 +41,7 @@ export default function NewSale() {
   const [bookingId, setBookingId] = useState<number | null>(null)
   const [deliveryOn, setDeliveryOn] = useState(addDays(2))
   const [paid, setPaid] = useState('')
+  const [discount, setDiscount] = useState('')
   const [mode, setMode] = useState('CASH')
   const [ref, setRef] = useState('')
   const [cartOpen, setCartOpen] = useState(false)
@@ -97,7 +98,7 @@ export default function NewSale() {
     return nos <= 0 ? ls.filter((l) => l !== found) : ls.map((l) => (l === found ? { ...l, nos } : l))
   })
   const setNos = (l: Line, v: string) => setLines((ls) => ls.map((x) => (x.item_id === l.item_id ? { ...x, nos: Number(v) || 0 } : x)))
-  const reset = () => { setLines([]); setCustomer(null); setPaid(''); setMode('CASH'); setRef(''); setDeliveryOn(addDays(2)); setError(''); setIdem(uuid()); setCartOpen(false) }
+  const reset = () => { setLines([]); setCustomer(null); setPaid(''); setDiscount(''); setMode('CASH'); setRef(''); setDeliveryOn(addDays(2)); setError(''); setIdem(uuid()); setCartOpen(false) }
 
   const save = async () => {
     setError('')
@@ -106,7 +107,9 @@ export default function NewSale() {
     if (lines.some((l) => !(l.nos > 0))) return setError('Every quantity must be more than zero.')
     if (unpriced.length) return setError(`No price for ${unpriced.map((l) => l.item?.item_name ?? `#${l.item_id}`).join(', ')} with this service. Remove them or change the service.`)
     const amount = Number(paid || 0)
+    const disc = editId ? 0 : Number(discount || 0)
     if (!editId && (amount < 0 || amount > total)) return setError('Paid amount must be between 0 and the total.')
+    if (!editId && (disc < 0 || amount + disc > total + 0.001)) return setError('Paid + discount cannot be more than the total.')
     setSaving(true)
     const itemsBody = lines.map((l) => ({ item_id: l.item_id, service_type_id: serviceId, nos: l.nos }))
     try {
@@ -115,7 +118,7 @@ export default function NewSale() {
         : await http.post<Order>('/orders/', {
           customer_id: customer.value, booking_id: bookingId, service_mode: bookingId ? 'PICKUP' : 'WALK_IN',
           delivery_on: deliveryOn || null, idempotency_key: idem, items: itemsBody,
-          payment: amount > 0 ? { amount, tran_type: mode, tran_ref: mode === 'CASH' ? null : ref.trim() } : null,
+          payment: amount > 0 || disc > 0 ? { amount, discount: disc, tran_type: mode, tran_ref: mode === 'CASH' ? null : ref.trim() } : null,
         })
       setDone(order)
       toast.ok(`Order ${order.order_no} ${editId ? 'updated' : 'saved'}`)
@@ -144,7 +147,7 @@ export default function NewSale() {
       <div className="cart-lines">
         {!priced.length ? <Empty icon={<ShoppingBasket size={26} />} title="Cart is empty" text="Add items from the list." /> : priced.map((l) => (
           <div key={l.item_id} className={`cart-line ${l.priced ? '' : 'warn'}`}>
-            <ItemIcon icon={l.item?.icon} name={l.item?.item_name} size={24} />
+            <ItemIcon icon={l.item?.icon} name={l.item?.item_name} size={32} />
             <div className="grow"><b>{l.item?.item_name ?? `#${l.item_id}`}</b><span className="muted small">{l.priced ? money(l.rate) : 'no price for this service'}</span></div>
             <div className="stepper">
               <button onClick={() => add(l.item_id, -1)} aria-label="Less"><Minus size={14} /></button>
@@ -166,15 +169,16 @@ export default function NewSale() {
           <div className="pay-grid">
             <div className="input-with-btn">
               <input className="input input-sm" inputMode="decimal" placeholder="Paid now" aria-label="Paid now" value={paid} onChange={(e) => setPaid(e.target.value)} />
-              <button type="button" className="chip chip-sm" onClick={() => setPaid(String(total))}>Full</button>
+              <button type="button" className="chip chip-sm" onClick={() => setPaid(String(Math.max(0, Math.round((total - Number(discount || 0)) * 100) / 100)))}>Full</button>
             </div>
+            <input className="input input-sm" inputMode="decimal" placeholder="Discount" aria-label="Discount" value={discount} onChange={(e) => setDiscount(e.target.value)} />
             <div className="chips chips-sm">{PAY_MODES.map((t) => <button type="button" key={t} className={`chip chip-sm ${mode === t ? 'on' : ''}`} onClick={() => setMode(t)}>{label(t)}</button>)}</div>
             {mode !== 'CASH' && <input className="input input-sm" placeholder={`${label(mode)} reference (txn / slip / cheque no.)`} aria-label="Payment reference" value={ref} onChange={(e) => setRef(e.target.value)} />}
           </div>
         )}
         <div className="totals">
           <span>{lines.length} lines · {qty(pieces)} pcs</span>
-          {editId ? <span>Was <b>{money(editing?.total_due)}</b></span> : <span>Balance <b>{money(Math.max(0, total - Number(paid || 0)))}</b></span>}
+          {editId ? <span>Was <b>{money(editing?.total_due)}</b></span> : <span>{Number(discount) > 0 && <>Discount {money(discount)} · </>}Balance <b>{money(Math.max(0, total - Number(paid || 0) - Number(discount || 0)))}</b></span>}
         </div>
         {error && <div className="form-error" role="alert">{error}</div>}
         <div className="row">
@@ -190,8 +194,13 @@ export default function NewSale() {
       <section className="catalog">
         <div className="catalog-top">
           <SearchBox value={q} onChange={setQ} placeholder="Search item, code or local name" />
-          <div className="chips chips-sm scroll-x" title="One service per order: changing it re-prices the cart">
-            {services.map((s) => <button key={s.service_type_id} className={`chip chip-sm ${s.service_type_id === serviceId ? 'on' : ''}`} onClick={() => setServiceId(s.service_type_id)}>{s.service_type_name}</button>)}
+          <div className="svc-boxes" role="radiogroup" aria-label="Service type" title="One service per order: changing it re-prices the cart">
+            {services.map((s) => (
+              <button key={s.service_type_id} role="radio" aria-checked={s.service_type_id === serviceId}
+                className={`svc-box ${s.service_type_id === serviceId ? 'on' : ''}`} onClick={() => setServiceId(s.service_type_id)}
+                title={[s.service_type_name, s.service_local_name].filter(Boolean).join(' · ')}>
+                <span>{s.service_type_name}</span>
+              </button>))}
           </div>
         </div>
         {!items.length ? <Empty title="No items" text={q ? 'Nothing matches the search.' : 'No prices for this service.'} /> : (
@@ -201,7 +210,7 @@ export default function NewSale() {
               return (
                 <div key={i.item_id} className={`box ${n ? 'in-cart' : ''}`}>
                   <button className="box-tap" onClick={() => add(i.item_id)} aria-label={`Add ${i.item_name}`}>
-                    <ItemIcon icon={i.icon} name={i.item_name} size={30} />
+                    <ItemIcon icon={i.icon} name={i.item_name} size={44} />
                     <b>{i.item_name}</b>
                     {i.local_name && <span className="muted small">{i.local_name}</span>}
                     <span className="box-price">{money(matrix.rates[`${i.item_id}-${serviceId}`]?.rate)}</span>
@@ -231,6 +240,7 @@ export default function NewSale() {
       {done && (
         <Sheet title={editId ? 'Order updated' : 'Order saved'} onClose={() => { setDone(null); if (editId) navigate('/orders'); else reset() }}
           footer={<><PrintButton url={`/orders/${done.order_id}/receipt/`} size="lg" block />
+            <WhatsAppButton url={`/orders/${done.order_id}/whatsapp/`} size="lg" block />
             <Button size="lg" block onClick={() => { setDone(null); if (editId) navigate('/orders'); else reset() }}>{editId ? 'Back to orders' : 'New sale'}</Button></>}>
           <div className="done">
             <CheckCircle2 size={56} className="ok-icon" />
@@ -238,6 +248,8 @@ export default function NewSale() {
             <span className="muted">Tag {done.tag_code} · {done.customer_name}</span>
             <dl className="kv">
               <dt>Total</dt><dd>{money(done.total_due)}</dd>
+              {(() => { const d = (done.collections ?? []).filter((c) => c.active).reduce((s, c) => s + Number(c.discount_amount || 0), 0)
+                return d > 0 ? <><dt>Discount</dt><dd>{money(d)}</dd></> : null })()}
               <dt>Paid</dt><dd>{money(done.advance)}</dd>
               <dt>Balance</dt><dd><b>{money(done.balance)}</b></dd>
               <dt>Delivery</dt><dd>{date(done.delivery_on)}</dd>
