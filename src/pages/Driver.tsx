@@ -9,10 +9,11 @@ import { CollectSheet } from './Orders'
 
 const fullAddress = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(', ')
 
-function ContactButtons({ mobile, address, lat, lng }: { mobile?: string | null; address?: string; lat?: string | null; lng?: string | null }) {
+/** call=false: no Call button (the Pickup screen has only Map). */
+function ContactButtons({ mobile, address, lat, lng, call = true }: { mobile?: string | null; address?: string; lat?: string | null; lng?: string | null; call?: boolean }) {
   return (
     <div className="contact">
-      {mobile && <a className="btn btn-secondary btn-md" href={`tel:${mobile}`} onClick={(e) => e.stopPropagation()}><Phone size={18} /><span>Call</span></a>}
+      {call && mobile && <a className="btn btn-secondary btn-md" href={`tel:${mobile}`} onClick={(e) => e.stopPropagation()}><Phone size={18} /><span>Call</span></a>}
       {(address || (lat && lng)) && <a className="btn btn-secondary btn-md" href={mapsUrl(address ?? '', lat, lng)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}><Navigation size={18} /><span>Map</span></a>}
     </div>
   )
@@ -59,7 +60,7 @@ export function Pickups() {
                 {b.customer_notes && <div className="note">{b.customer_notes}</div>}
                 {tab === 'todo' && (
                   <div className="card-actions">
-                    <ContactButtons mobile={b.customer_mobile} address={address} lat={b.customer_latitude} lng={b.customer_longitude} />
+                    <ContactButtons call={false} address={address} lat={b.customer_latitude} lng={b.customer_longitude} />
                     <Button icon={<CheckCircle2 size={18} />} onClick={() => setPicking(b)}>Picked up</Button>
                   </div>
                 )}
@@ -126,6 +127,7 @@ export function Deliveries({ embedded }: { embedded?: boolean }) {
             <button key={d.delivery_id} className="card order-card" onClick={() => setOpenId(d.delivery_id)}>
               <div className="row"><b>{d.order_no}</b><span className="grow" /><Pill value={d.delivery_status} /></div>
               <div className="row"><span className="grow">{d.customer_name}</span>{d.vehicle_no && <span className="muted small">{d.vehicle_no}</span>}</div>
+              {d.assigned_date && <div className="row small muted">Assigned {date(d.assigned_date)} {time(d.assigned_time)}{d.driver_name ? ` · ${d.driver_name}` : ''}</div>}
               {tab === 'done' && <div className="row small muted">Delivered {date(d.delivered_at)}{d.received_by_name ? ` · to ${d.received_by_name}` : ''}</div>}
             </button>
           ))}
@@ -178,7 +180,7 @@ function DeliverySheet({ delivery, onClose, onChanged }: { delivery: Delivery; o
             {address && <div className="row small"><MapPin size={16} /><span>{address}</span></div>}
             <ContactButtons mobile={customer?.mobile ?? order.customer_mobile} address={address} lat={customer?.latitude} lng={customer?.longitude} />
           </div>
-          <div className="row small muted">{order.total_item} items · Tag {order.tag_code} · {label(order.status)}</div>
+          <div className="row small muted">{order.total_item} items · Tag {order.tag_code} · {label(order.status)}{d.assigned_date ? ` · assigned ${date(d.assigned_date)} ${time(d.assigned_time)}` : ''}</div>
           <dl className="kv totals-kv">
             <dt>Total</dt><dd>{money(order.total_due)}</dd>
             <dt>Paid</dt><dd>{money(order.advance)}</dd>

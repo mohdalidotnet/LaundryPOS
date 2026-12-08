@@ -1,10 +1,11 @@
 /* Generic list + form screen, driven by a config (same idea as the main app's CrudPage, sized for touch).
    Phones: cards. Tablets / POS terminals: a table. Rights come from the screen (View / Add / Edit / Delete). */
-import { Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Pencil, Plus, RefreshCw, Trash2, Wand2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { clearLookups, errorText, http, type Option } from './api'
 import { useAuth } from './auth'
 import { CustomerField } from './customer'
+import { IconInput } from './icons'
 import { date, label as nice, money, today } from './format'
 import type { ApiError, Page, Row } from './types'
 import { Button, Empty, Field, LocationField, Pill, SearchBox, Sheet, Spinner, useLookup, useToast, useWide } from './ui'
@@ -12,12 +13,16 @@ import { Button, Empty, Field, LocationField, Pill, SearchBox, Sheet, Spinner, u
 export interface Col { key: string; header: string; render?: (r: Row) => ReactNode; align?: 'right'; primary?: boolean; hideOnPhone?: boolean }
 export interface FieldDef {
   name: string; label: string
-  type?: 'text' | 'tel' | 'email' | 'textarea' | 'date' | 'time' | 'decimal' | 'number' | 'select' | 'switch' | 'customer' | 'location'
+  type?: 'text' | 'tel' | 'email' | 'textarea' | 'date' | 'time' | 'decimal' | 'number' | 'select' | 'switch' | 'customer' | 'location' | 'icon'
   lookup?: string; options?: string[]; required?: boolean; defaultValue?: unknown | (() => unknown); help?: string
   createOnly?: boolean; readOnlyOnEdit?: boolean; uppercase?: boolean; min?: number; placeholder?: string
   /** customer field: copy these customer columns into the form when a customer is picked ({form field: customer column}) */
   fillFromCustomer?: Record<string, string>
   validate?: (v: unknown, all: Row) => string | null
+  /** a button beside the input that fills it from another field (e.g. local name from the item name) */
+  suggest?: { from: string; label: string; get: (source: string) => Promise<string> }
+  /** icon field: the field holding the name the default icon is guessed from */
+  iconFor?: string
 }
 export interface ResourceConfig {
   title: string; singular: string; endpoint: string; idKey: string; screen: string
@@ -32,6 +37,8 @@ export interface ResourceConfig {
   detail?: (r: Row) => [string, ReactNode][]
   /** custom create screen instead of the form (e.g. a purchase with lines) */
   createSheet?: (close: () => void, saved: () => void) => ReactNode
+  /** extra buttons in the list's top bar */
+  toolbar?: (reload: () => void) => ReactNode
 }
 
 /* ------------------------------------------------------------------ shared cell renderers */
@@ -40,7 +47,6 @@ export const activeCol: Col = { key: 'active', header: 'Status', render: (r) => 
 export const moneyCol = (key: string, header: string): Col => ({ key, header, align: 'right', render: (r) => <b className="mono">{money(r[key])}</b> })
 export const dateCol = (key: string, header: string): Col => ({ key, header, render: (r) => date(r[key]) })
 export const active: FieldDef = { name: 'active', label: 'Active', type: 'switch', defaultValue: true }
-export const TRAN_OPTIONS = ['CASH', 'CARD', 'UPI', 'BANK', 'CHEQUE']
 
 const PAGE = 40
 const show = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v))
@@ -98,6 +104,7 @@ export function ResourceScreen({ config, embedded }: { config: ResourceConfig; e
       <div className="page-top">
         {config.searchPlaceholder !== false && <SearchBox value={q} onChange={setQ} placeholder={config.searchPlaceholder ?? 'Search'} />}
         {config.searchPlaceholder === false && <span className="grow" />}
+        {config.toolbar?.(reload)}
         <button className="icon-btn" onClick={reload} aria-label="Refresh"><RefreshCw size={18} /></button>
         {allowAdd && <Button icon={<Plus size={18} />} onClick={() => (config.createSheet ? setCreating(true) : setForm({ mode: 'create' }))}>{wide ? config.createLabel ?? `New ${config.singular.toLowerCase()}` : 'New'}</Button>}
       </div>
@@ -248,7 +255,10 @@ function FieldInput({ f, values, set, error, locked, row }: { f: FieldDef; value
   const options = useLookup(f.type === 'select' && f.lookup ? f.lookup : undefined)
   const label = `${f.label}${f.required ? ' *' : ''}`
   const change = (x: unknown) => set({ [f.name]: x })
-  const full = ['textarea', 'location', 'customer'].includes(f.type ?? '') ? 'full' : ''
+  const full = ['textarea', 'location', 'customer', 'icon'].includes(f.type ?? '') ? 'full' : ''
+  const [suggesting, setSuggesting] = useState(false)
+
+  if (f.type === 'icon') return <div className="full"><Field label={label} error={error} hint={f.help}><IconInput value={String(v)} name={String(values[f.iconFor ?? ''] ?? '')} onChange={change} /></Field></div>
 
   if (f.type === 'location') return <div className="full"><LocationField lat={String(values.latitude ?? '')} lng={String(values.longitude ?? '')} onChange={(latitude, longitude) => set({ latitude, longitude })} />{error && <span className="field-error">{error}</span>}</div>
   if (f.type === 'switch') {
@@ -290,7 +300,20 @@ function FieldInput({ f, values, set, error, locked, row }: { f: FieldDef; value
     case 'time': input = <input {...common} type="time" value={String(v).slice(0, 5)} onChange={(e) => change(e.target.value)} />; break
     case 'decimal': case 'number': input = <input {...common} inputMode="decimal" value={String(v)} placeholder={f.placeholder ?? '0'} onChange={(e) => change(e.target.value)} />; break
     default: input = <input {...common} type={f.type === 'tel' ? 'tel' : f.type === 'email' ? 'email' : 'text'} inputMode={f.type === 'tel' ? 'tel' : undefined}
-      value={String(v)} placeholder={f.placeholder} onChange={(e) => change(f.uppercase ? e.target.value.toUpperCase() : e.target.value)} />
+      value={String(v)} placeholder={f.placeholder} dir="auto" onChange={(e) => change(f.uppercase ? e.target.value.toUpperCase() : e.target.value)} />
+  }
+  if (f.suggest) {
+    const s = f.suggest
+    const source = String(values[s.from] ?? '').trim()
+    input = (
+      <div className="input-with-btn">
+        {input}
+        <button type="button" className="btn btn-secondary btn-md" disabled={!source || suggesting || locked} title={`Fill from ${s.from.replace(/_/g, ' ')}`}
+          onClick={async () => { setSuggesting(true); try { const r = await s.get(source); if (r) change(r) } finally { setSuggesting(false) } }}>
+          <Wand2 size={16} /><span>{suggesting ? '…' : s.label}</span>
+        </button>
+      </div>
+    )
   }
   return <div className={full}><Field label={label} error={error} hint={f.help}>{input}</Field></div>
 }

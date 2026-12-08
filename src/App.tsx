@@ -1,11 +1,12 @@
 import {
   BarChart3, Boxes, CalendarClock, CalendarPlus, Car, ClipboardList, FileText, Grid2x2, HandCoins, LayoutDashboard, LogOut,
-  MapPin, ShoppingCart, Shirt, Truck, UserCheck, Users, Wallet, Building2,
+  MapPin, Percent, ReceiptText, ShoppingCart, Shirt, Truck, UserCheck, Users, Wallet, Building2,
 } from 'lucide-react'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { errorText } from './api'
 import { AuthProvider, useAuth } from './auth'
+import { CustomerCollection, DriverCommissions, PickupReminders } from './pages/Counter'
 import { Dashboard, Hub, Prices, Reports } from './pages/More'
 import { Deliveries, Pickups } from './pages/Driver'
 import NewSale from './pages/NewSale'
@@ -38,6 +39,8 @@ const SCREENS: Record<'counter' | 'driver', Screen[]> = {
     { path: '/pickups', label: 'Pickups', icon: <MapPin size={22} />, screens: ['/pickups'], element: <Pickups /> },
     { path: '/deliveries', label: 'Deliveries', icon: <Truck size={22} />, screens: ['/deliveries'], element: deliveriesHub, primary: true },
     { path: '/collections', label: 'Payments', icon: <HandCoins size={22} />, screens: ['/collections'], element: <ResourceScreen config={collectionsConfig} /> },
+    { path: '/customer-collection', label: 'Customer collection', icon: <ReceiptText size={22} />, screens: ['/customer-collections'], element: <CustomerCollection /> },
+    { path: '/commissions', label: 'Driver commission', icon: <Percent size={22} />, screens: ['/driver-commissions'], element: <DriverCommissions /> },
     { path: '/customers', label: 'Customers', icon: <Users size={22} />, screens: ['/customers'], element: <ResourceScreen config={customersConfig} /> },
     { path: '/accounts', label: 'Accounts', icon: <Wallet size={22} />, screens: ['/accounts/expenses', '/accounts/payments', '/accounts/receipts'], element: (
       <Hub title="Accounts" tabs={[
@@ -153,6 +156,7 @@ function Shell() {
           <span className="grow" />
           <button className="icon-btn topbar-logout" onClick={logout} aria-label="Sign out"><LogOut size={20} /></button>
         </header>
+        <PickupReminders />
         <main className="content">
           {!screens.length ? <Empty title="No access" text="Your role has no rights on these screens. Ask an administrator." /> : (
             <Routes>

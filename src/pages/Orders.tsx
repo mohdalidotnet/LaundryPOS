@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useCallback, useEffect, useState } from 'react'
 import { errorText, http, list, uuid } from '../api'
 import { useAuth } from '../auth'
-import { date, label, money, qty, today, TRAN_TYPES } from '../format'
+import { date, label, money, nowTime, PAY_MODES, qty, today, TRAN_TYPES } from '../format'
 import type { Order } from '../types'
 import { Button, Chips, Empty, Field, Pill, PrintButton, Sheet, Spinner, useLookup, useToast } from '../ui'
 
@@ -119,11 +119,12 @@ export function OrderSheet({ orderId, onClose, onChanged }: { orderId: number; o
         <dt>Paid</dt><dd>{money(order.advance)}</dd>
         <dt>Balance</dt><dd><b className={Number(order.balance) > 0 ? 'due' : ''}>{money(order.balance)}</b></dd>
       </dl>
+      {order.credit_invoice && <div className="warn-box small">On credit · {order.credit_invoice.invoice_no} · due {money(order.credit_invoice.balance)} – collect it on <b>Customer collection</b>.</div>}
       {!!order.collections?.length && (
         <div className="sub-list">
           <span className="muted small">Payments</span>
           {order.collections.filter((c) => c.active).map((c) => <div key={c.collection_id} className="row small"><span>{c.receipt_no}</span><span className="muted">{date(c.business_date)} · {label(c.tran_type)}{c.tran_ref ? ` · ${c.tran_ref}` : ''}</span><span className="grow" /><b>{money(c.collected_amount)}</b></div>)}
-          {lastPayment && <PrintButton url={`/collections/${lastPayment.collection_id}/receipt/`} size="sm" variant="ghost">Print last payment</PrintButton>}
+          {lastPayment && <PrintButton url={`/collections/${lastPayment.collection_id}/receipt/`} size="sm" variant="ghost">Print invoice receipt</PrintButton>}
         </div>
       )}
       {panel === 'collect' && <CollectSheet order={order} onClose={() => setPanel(null)} onDone={(o) => { setPanel(null); changed(o) }} />}
@@ -142,8 +143,23 @@ export function CollectSheet({ order, onClose, onDone, viaCollections }: { order
   const [error, setError] = useState('')
   const [idem] = useState(uuid)
   const [receiptId, setReceiptId] = useState<number | null>(null)
+  const [creditNo, setCreditNo] = useState<string | null>(null)
+  // Credit: the customer does not pay now; the balance goes on their account (once per order)
+  const modes = order.credit_invoice ? PAY_MODES : TRAN_TYPES
+  const credit = mode === 'CREDIT'
+
+  const putOnCredit = async () => {
+    setBusy(true); setError('')
+    try {
+      const no = viaCollections
+        ? (await http.post<{ invoice_no: string }>('/collections/credit/', { order_id: order.order_id })).invoice_no
+        : (await http.post<Order>(`/orders/${order.order_id}/credit/`, {})).credit_invoice?.invoice_no ?? ''
+      setCreditNo(no); toast.ok(`${money(order.balance)} put on credit`)
+    } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
+  }
 
   const submit = async () => {
+    if (credit) return putOnCredit()
     const n = Number(amount)
     if (!(n > 0)) return setError('Enter the amount received.')
     if (n > Number(order.balance)) return setError(`The balance is only ${money(order.balance)}.`)
@@ -161,6 +177,14 @@ export function CollectSheet({ order, onClose, onDone, viaCollections }: { order
     } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
   }
 
+  if (creditNo !== null) {
+    return (
+      <Sheet title="Put on credit" onClose={() => onDone()} footer={<Button size="lg" block onClick={() => onDone()}>Done</Button>}>
+        <div className="done"><HandCoins size={48} className="ok-icon" /><h3>{money(order.balance)}</h3><span className="muted">{order.order_no} · on credit {creditNo}</span>
+          <span className="muted small">Collect it later on Customer collection.</span></div>
+      </Sheet>
+    )
+  }
   if (receiptId !== null) {
     return (
       <Sheet title="Payment received" onClose={() => onDone()}
@@ -171,11 +195,13 @@ export function CollectSheet({ order, onClose, onDone, viaCollections }: { order
   }
   return (
     <Sheet title={`Collect · ${order.order_no}`} onClose={onClose}
-      footer={<Button size="lg" block variant="success" loading={busy} onClick={submit}>Collect {money(amount || 0)}</Button>}>
+      footer={<Button size="lg" block variant={credit ? 'secondary' : 'success'} loading={busy} onClick={submit}>{credit ? `Put ${money(order.balance)} on credit` : `Collect ${money(amount || 0)}`}</Button>}>
       <div className="form">
-        <Field label={`Amount (balance ${money(order.balance)})`}><input className="input input-xl" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></Field>
-        <Field label="Mode"><Chips value={mode} options={TRAN_TYPES} onChange={setMode} render={label} /></Field>
-        {mode !== 'CASH' && <Field label="Reference"><input className="input" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Card / UPI / cheque ref" /></Field>}
+        {!credit && <Field label={`Amount (balance ${money(order.balance)})`}><input className="input input-xl" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></Field>}
+        <Field label="Mode"><Chips value={mode} options={modes} onChange={setMode} render={label} /></Field>
+        {credit && <div className="warn-box small">The customer pays later: the balance of <b>{money(order.balance)}</b> goes on their account as a credit invoice, collected on <b>Customer collection</b>.</div>}
+        {order.credit_invoice && <div className="muted small">Already on credit ({order.credit_invoice.invoice_no}).</div>}
+        {mode !== 'CASH' && !credit && <Field label="Reference"><input className="input" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="Card / Farwan / cheque ref" /></Field>}
         {error && <div className="form-error">{error}</div>}
       </div>
     </Sheet>
@@ -189,6 +215,8 @@ function HandoverSheet({ order, onClose, onDone }: { order: Order; onClose: () =
   const [who, setWho] = useState(order.customer_name)
   const [driver, setDriver] = useState('')
   const [vehicle, setVehicle] = useState('')
+  const [assignedOn, setAssignedOn] = useState(today())
+  const [assignedAt, setAssignedAt] = useState(nowTime())
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -197,11 +225,13 @@ function HandoverSheet({ order, onClose, onDone }: { order: Order; onClose: () =
   const submit = async () => {
     if (how === 'COUNTER' && !who.trim()) return setError('Enter who received the clothes.')
     if (how === 'DRIVER' && !driver) return setError('Choose the driver.')
+    if (how === 'DRIVER' && (!assignedOn || !assignedAt)) return setError('Enter the assigned date and time.')
     setBusy(true); setError('')
     try {
       await http.post('/deliveries/', how === 'COUNTER'
         ? { order_id: order.order_id, delivery_status: 'DELIVERED', received_by_name: who.trim(), notes: notes.trim() || null }
-        : { order_id: order.order_id, delivery_status: 'PENDING', driver_id: Number(driver), vehicle_id: vehicle ? Number(vehicle) : null, notes: notes.trim() || null })
+        : { order_id: order.order_id, delivery_status: 'PENDING', driver_id: Number(driver), vehicle_id: vehicle ? Number(vehicle) : null,
+            assigned_date: assignedOn, assigned_time: assignedAt, notes: notes.trim() || null })
       toast.ok(how === 'COUNTER' ? `${order.order_no} handed over` : `${order.order_no} sent to the driver`); onDone()
     } catch (e) { setError(errorText(e)) } finally { setBusy(false) }
   }
@@ -214,6 +244,8 @@ function HandoverSheet({ order, onClose, onDone }: { order: Order; onClose: () =
           <div className="two">
             <Field label="Driver *"><select className="input" value={driver} onChange={(e) => setDriver(e.target.value)}><option value="">Choose…</option>{drivers.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select></Field>
             <Field label="Vehicle"><select className="input" value={vehicle} onChange={(e) => setVehicle(e.target.value)}><option value="">—</option>{vehicles.map((d) => <option key={d.value} value={d.value}>{d.label}</option>)}</select></Field>
+            <Field label="Assigned date *"><input type="date" className="input" value={assignedOn} min={order.order_date} onChange={(e) => setAssignedOn(e.target.value)} /></Field>
+            <Field label="Assigned time *"><input type="time" className="input" value={assignedAt} onChange={(e) => setAssignedAt(e.target.value)} /></Field>
           </div>
         )}
         <Field label="Notes"><input className="input" value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>

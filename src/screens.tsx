@@ -1,9 +1,11 @@
 /* Screen configs for the POS. Field and column names are the database column names (same as the main app). */
-import { Ban, CheckCircle2, Plus, Trash2, UserCheck } from 'lucide-react'
+import { PayBillsButton } from './pages/SupplierBills'
+import { Ban, CheckCircle2, Plus, Trash2, UserCheck, Wand2 } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { clearLookups, errorText, http } from './api'
 import { useAuth } from './auth'
-import { date, label, mapsUrl, money, qty, time, today, TRAN_TYPES } from './format'
+import { addressText, CUSTOMER_NATURES, date, label, mapsUrl, money, PAY_MODES, qty, time, today, TRAN_TYPES } from './format'
+import { ItemIcon } from './icons'
 import { active, activeCol, dateCol, moneyCol, monthEnd, monthStart, title, type Col, type FieldDef, type ResourceConfig } from './resource'
 import type { Row } from './types'
 import { Button, Field, Pill, PrintButton, Sheet, useLookup, useToast } from './ui'
@@ -21,7 +23,8 @@ export const customersConfig: ResourceConfig = {
   columns: [
     { key: 'customer_name', header: 'Customer', primary: true, render: (r) => title(r.customer_name, r.mobile) },
     { key: 'whatsapp_no', header: 'WhatsApp', hideOnPhone: true },
-    { key: 'street', header: 'Area', render: (r) => [r.building_no, r.street, r.landmark].filter(Boolean).join(', ') || '—' },
+    { key: 'customer_nature', header: 'Type', render: (r) => (r.customer_nature === 'HOUSE_DRIVER' ? <Pill value="HOUSE_DRIVER" tone="assigned" /> : 'Normal') },
+    { key: 'street', header: 'Area', render: (r) => [addressText(r), r.landmark].filter(Boolean).join(' · ') || '—' },
     { key: 'latitude', header: 'Location', render: (r) => mapLink(r) },
     activeCol,
   ],
@@ -30,30 +33,35 @@ export const customersConfig: ResourceConfig = {
     { name: 'mobile', label: 'Mobile', type: 'tel', required: true, validate: MOBILE },
     { name: 'whatsapp_no', label: 'WhatsApp', type: 'tel', validate: MOBILE },
     { name: 'email', label: 'Email', type: 'email' },
+    { name: 'customer_nature', label: 'Customer nature', type: 'select', options: CUSTOMER_NATURES, required: true, defaultValue: 'NORMAL',
+      help: 'House driver: a driver who brings orders and is given commission' },
     { name: 'building_no', label: 'Building no.' },
-    { name: 'street', label: 'Street / zone' },
+    { name: 'street', label: 'Street' },
+    { name: 'zone', label: 'Zone' },
     { name: 'landmark', label: 'Landmark' },
     { name: 'pobox', label: 'P.O. Box' },
     { name: 'address', label: 'Address', type: 'textarea' },
     { name: 'location', label: 'Location', type: 'location' },
     active,
   ],
-  detail: (r) => [['Mobile', r.mobile], ['WhatsApp', r.whatsapp_no], ['Email', r.email], ['Building', r.building_no], ['Street', r.street],
+  detail: (r) => [['Mobile', r.mobile], ['Nature', label(r.customer_nature ?? 'NORMAL')], ['WhatsApp', r.whatsapp_no], ['Email', r.email], ['Building', r.building_no], ['Street', r.street], ['Zone', r.zone],
     ['Landmark', r.landmark], ['P.O. Box', r.pobox], ['Address', r.address], ['Location', mapLink(r)], ['Home branch', r.default_inst_name], ['Active', r.active ? 'Yes' : 'No']],
 }
 
 /* ------------------------------------------------------------------ bookings */
 export const BOOKING_STATUSES = ['REQUESTED', 'CONFIRMED', 'ASSIGNED', 'PICKED_UP', 'CANCELLED']
 const bookingCols: Col[] = [
-  { key: 'booking_id', header: 'Booking', primary: true, render: (r) => title(`#${r.booking_id} · ${r.customer_name}`, `${date(r.booking_date)} at ${time(r.booking_time)}`) },
-  { key: 'customer_mobile', header: 'Mobile' },
+  { key: 'booking_id', header: 'Booking', primary: true, render: (r) => title(`#${r.booking_id} · ${r.customer_name}`, r.customer_mobile) },
+  { key: 'booking_date', header: 'Pickup date & time', render: (r) => title(`${date(r.booking_date)} · ${time(r.booking_time)}`,
+    r.collected_on ? `Picked up ${date(r.collected_on)} ${time(r.collected_time)}` : undefined) },
   { key: 'pickup_address', header: 'Pickup at', render: (r) => [r.pickup_address, r.landmark].filter(Boolean).join(' · ') || '—' },
   { key: 'driver_name', header: 'Driver', render: (r) => (r.driver_name ? `${r.driver_name}${r.vehicle_no ? ` · ${r.vehicle_no}` : ''}` : '—') },
   { key: 'status', header: 'Status', render: (r) => pill(r.status) },
 ]
 const bookingDetail = (r: Row): [string, ReactNode][] => [
   ['Customer', `${r.customer_name} · ${r.customer_mobile ?? ''}`], ['When', `${date(r.booking_date)} ${time(r.booking_time)}`],
-  ['Address', r.pickup_address], ['Landmark', r.landmark], ['Location', mapLink(r, 'customer_latitude', 'customer_longitude')], ['Notes', r.customer_notes],
+  ['Building', r.building_no], ['Street', r.street], ['Zone', r.zone], ['Landmark', r.landmark],
+  ...(!r.building_no && !r.street && !r.zone && r.pickup_address ? [['Address', r.pickup_address] as [string, ReactNode]] : []), ['Location', mapLink(r, 'customer_latitude', 'customer_longitude')], ['Notes', r.customer_notes],
   ['Status', pill(r.status)], ['Driver', r.driver_name], ['Vehicle', r.vehicle_no],
   ['Assigned', r.assigned_date ? `${date(r.assigned_date)} ${time(r.assigned_time)}` : '—'],
   ['Picked up', r.collected_on ? `${date(r.collected_on)} ${time(r.collected_time)}` : '—'], ['Given by', r.pickup_given_by], ['Pickup notes', r.pickup_notes],
@@ -67,11 +75,13 @@ export const bookingsConfig: ResourceConfig = {
   columns: bookingCols,
   fields: [
     { name: 'customer_id', label: 'Customer', type: 'customer', required: true, readOnlyOnEdit: true,
-      fillFromCustomer: { pickup_address: 'building_no+street+address', landmark: 'landmark' } },
+      fillFromCustomer: { building_no: 'building_no', street: 'street', zone: 'zone', landmark: 'landmark' } },
     { name: 'booking_date', label: 'Pickup date', type: 'date', required: true, defaultValue: today, validate: (v) => (!v || String(v) >= today() ? null : 'Pickup date cannot be in the past') },
     { name: 'booking_time', label: 'Pickup time', type: 'time', required: true, defaultValue: '10:00' },
+    { name: 'building_no', label: 'Building' },
+    { name: 'street', label: 'Street' },
+    { name: 'zone', label: 'Zone' },
     { name: 'landmark', label: 'Landmark' },
-    { name: 'pickup_address', label: 'Pickup address', type: 'textarea' },
     { name: 'customer_notes', label: 'Notes', type: 'textarea', placeholder: 'e.g. 2 bags, call before coming' },
   ],
   detail: bookingDetail,
@@ -137,7 +147,8 @@ export const deliveriesListConfig: ResourceConfig = {
   dateRange: { column: 'created_at', from: monthStart, to: monthEnd },
   columns: [
     { key: 'order_no', header: 'Order', primary: true, render: (r) => title(r.order_no, r.customer_name) },
-    { key: 'driver_name', header: 'Driver', render: (r) => r.driver_name ?? 'Counter' },
+    { key: 'driver_name', header: 'Driver', render: (r) => title(r.driver_name ?? 'Counter', r.vehicle_no) },
+    { key: 'assigned_date', header: 'Assigned', render: (r) => (r.assigned_date ? `${date(r.assigned_date)} ${time(r.assigned_time)}` : '—') },
     { key: 'received_by_name', header: 'Received by' },
     { key: 'delivered_at', header: 'Delivered', render: (r) => (r.delivered_at ? `${date(r.delivered_at)} ${new Date(r.delivered_at).toTimeString().slice(0, 5)}` : '—') },
     { key: 'delivery_status', header: 'Status', render: (r) => pill(r.delivery_status) },
@@ -148,7 +159,7 @@ export const deliveriesListConfig: ResourceConfig = {
 export const collectionsConfig: ResourceConfig = {
   title: 'Collections', singular: 'Payment', endpoint: 'collections', idKey: 'collection_id', screen: '/collections',
   canCreate: false, canEdit: false, deleteLabel: 'Void', searchPlaceholder: 'Receipt, order no, customer…',
-  chips: { name: 'tran_type', options: options(TRAN_TYPES) },
+  chips: { name: 'tran_type', options: options(PAY_MODES) },
   columns: [
     { key: 'receipt_no', header: 'Receipt', primary: true, render: (r) => title(r.receipt_no, r.collected_date ? `${date(r.collected_date)} ${new Date(r.collected_date).toTimeString().slice(0, 5)}` : '') },
     { key: 'order_no', header: 'Order', render: (r) => title(r.order_no, r.customer_name) },
@@ -158,7 +169,7 @@ export const collectionsConfig: ResourceConfig = {
     { key: 'active', header: 'Status', render: (r) => <Pill value={r.active ? 'VALID' : 'VOID'} tone={r.active ? 'paid' : 'cancelled'} /> },
   ],
   fields: [],
-  rowActions: (row) => <PrintButton url={`/collections/${row.collection_id}/receipt/`} size="lg">Print receipt</PrintButton>,
+  rowActions: (row) => <PrintButton url={`/collections/${row.collection_id}/receipt/`} size="lg">Print invoice receipt</PrintButton>,
 }
 
 /* ------------------------------------------------------------------ accounts entries */
@@ -184,7 +195,7 @@ const cashBook = (endpoint: string, singular: string, idKey: string, sysField: s
       { name: manualField, label: manualField === 'receipt_no' ? 'Receipt no' : 'Voucher no', help: `${sysField === 'voucher_no' ? 'Voucher' : 'Receipt'} no is numbered automatically` },
       { name: 'amount', label: 'Amount', type: 'decimal', required: true, validate: (v) => (Number(v) > 0 ? null : 'Must be more than 0') },
       { name: 'tran_type', label: 'Payment mode', type: 'select', options: TRAN_TYPES, required: true, defaultValue: 'CASH' },
-      { name: 'tran_reference', label: 'Reference', help: 'Card / UPI / bank / cheque reference when not cash' },
+      { name: 'tran_reference', label: 'Reference', help: 'Card / Farwan / cheque reference, or the creditor for credit' },
       { name: narration, label: 'Narration', type: 'textarea' },
       active,
     ],
@@ -213,7 +224,7 @@ export const supplierPaymentsConfig: ResourceConfig = {
   columns: [
     { key: 'voucher_no', header: 'Voucher', primary: true, render: (r) => title(r.voucher_no, date(r.payment_date)) },
     { key: 'supplier_name', header: 'Supplier' },
-    { key: 'purchase_id', header: 'Purchase', render: (r) => (r.purchase_id ? `#${r.purchase_id}` : 'On account') },
+    { key: 'purchase_id', header: 'Purchase', render: (r) => (r.purchase_id ? title(`#${r.purchase_id}`, r.supplier_reference_no ? `Inv ${r.supplier_reference_no}` : undefined) : 'On account') },
     { key: 'tran_type', header: 'Mode', render: (r) => `${label(r.tran_type)}${r.tran_reference ? ` · ${r.tran_reference}` : ''}` },
     moneyCol('amount', 'Amount'),
   ],
@@ -222,9 +233,10 @@ export const supplierPaymentsConfig: ResourceConfig = {
     { name: 'purchase_id', label: 'Against purchase', type: 'select', lookup: 'open-purchases', help: 'Leave empty for an on-account payment' },
     { name: 'payment_date', label: 'Date', type: 'date', required: true, defaultValue: today },
     { name: 'amount', label: 'Amount', type: 'decimal', required: true, validate: (v) => (Number(v) > 0 ? null : 'Must be more than 0') },
-    { name: 'tran_type', label: 'Payment mode', type: 'select', options: TRAN_TYPES, required: true, defaultValue: 'CASH' },
+    { name: 'tran_type', label: 'Payment mode', type: 'select', options: PAY_MODES, required: true, defaultValue: 'CASH' },
     { name: 'tran_reference', label: 'Reference' },
   ],
+  toolbar: (reload) => <PayBillsButton reload={reload} />,
 }
 
 /* ------------------------------------------------------------------ inventory */
@@ -308,17 +320,43 @@ export const driversConfig: ResourceConfig = {
 }
 
 /* ------------------------------------------------------------------ catalog */
+/** Arabic local name suggested by the server from the English item name. */
+export const suggestLocalName = (name: string) => http.post<Record<string, string>>('/items/local-names/', { names: [name] }).then((r) => r[name] ?? '')
+
 export const itemsConfig: ResourceConfig = {
-  title: 'Items', singular: 'Item', endpoint: 'items', idKey: 'item_id', screen: '/catalog', searchPlaceholder: 'Code or name…', ordering: 'item_name',
+  title: 'Items', singular: 'Item', endpoint: 'items', idKey: 'item_id', screen: '/catalog', searchPlaceholder: 'Code or name…', ordering: 'show_order',
   columns: [
-    { key: 'item_name', header: 'Item', primary: true, render: (r) => title(r.item_name, [r.item_code, r.local_name].filter(Boolean).join(' · ')) },
+    { key: 'show_order', header: 'Order', align: 'right' },
+    { key: 'item_name', header: 'Item', primary: true, render: (r) => <div className="row"><ItemIcon icon={r.icon} name={r.item_name} />{title(r.item_name, [r.item_code, r.local_name].filter(Boolean).join(' · '))}</div> },
     moneyCol('cost', 'Cost'), { key: 'tax_percent', header: 'Tax %', align: 'right' }, activeCol,
   ],
   fields: [
     { name: 'item_code', label: 'Item code', required: true, uppercase: true, readOnlyOnEdit: true }, { name: 'item_name', label: 'Item name', required: true },
-    { name: 'local_name', label: 'Local name' }, { name: 'cost', label: 'Cost', type: 'decimal', required: true, defaultValue: 0 },
-    { name: 'tax_percent', label: 'Tax %', type: 'decimal', required: true, defaultValue: 0 }, active,
+    { name: 'local_name', label: 'Local name', placeholder: 'Arabic name', suggest: { from: 'item_name', label: 'Auto', get: suggestLocalName } },
+    { name: 'show_order', label: 'Show order', type: 'number', help: 'Items are shown on the sale screen in this order (lowest first). Empty = at the end.',
+      validate: (v) => (v === '' || v === null || (Number.isInteger(Number(v)) && Number(v) >= 0) ? null : 'Whole number, 0 or more') },
+    { name: 'cost', label: 'Cost', type: 'decimal', required: true, defaultValue: 0 },
+    { name: 'tax_percent', label: 'Tax %', type: 'decimal', required: true, defaultValue: 0 },
+    { name: 'icon', label: 'Icon / picture', type: 'icon', iconFor: 'item_name' },
+    active,
   ],
+  toolbar: (reload) => <FillLocalNames reload={reload} />,
+}
+
+/** Fill the local name of every item that has none. */
+function FillLocalNames({ reload }: { reload: () => void }) {
+  const { can } = useAuth()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  if (!can('/catalog', 'edit')) return null
+  return (
+    <Button variant="secondary" icon={<Wand2 size={18} />} loading={busy} title="Fill the local (Arabic) name of items that have none"
+      onClick={async () => {
+        setBusy(true)
+        try { const r = await http.post<{ updated: Row[] }>('/items/fill-local-names/'); toast.ok(r.updated.length ? `Local name filled for ${r.updated.length} items` : 'Every item already has a local name'); reload() }
+        catch (e) { toast.err(e) } finally { setBusy(false) }
+      }}>Auto local names</Button>
+  )
 }
 export const servicesConfig: ResourceConfig = {
   title: 'Service types', singular: 'Service type', endpoint: 'service-types', idKey: 'service_type_id', screen: '/catalog',

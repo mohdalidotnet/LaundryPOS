@@ -27,7 +27,14 @@ export function localIso(d = new Date()) {
   return `${d.toLocaleDateString('en-CA')}T${d.toTimeString().slice(0, 8)}${sign}${pad(off / 60)}:${pad(off % 60)}`
 }
 
-export const TRAN_TYPES = ['CASH', 'CARD', 'UPI', 'BANK', 'CHEQUE']
+/** Payment modes. CREDIT = not paid now (credit sale / on account); PAY_MODES = ways money is actually received. */
+export const TRAN_TYPES = ['CASH', 'CARD', 'FARWAN', 'CHEQUE', 'CREDIT']
+export const PAY_MODES = TRAN_TYPES.filter((t) => t !== 'CREDIT')
+export const CUSTOMER_NATURES = ['NORMAL', 'HOUSE_DRIVER']
+
+/** "Building 12, Street 340, Zone 56" from the structured address parts (the same text the API stores). */
+export const addressText = (r: { building_no?: string | null; street?: string | null; zone?: string | null }) =>
+  [['Building', r.building_no], ['Street', r.street], ['Zone', r.zone]].filter(([, v]) => v && String(v).trim()).map(([k, v]) => `${k} ${String(v).trim()}`).join(', ')
 
 /** Google Maps link: the exact pin when known, else a search for the address. */
 export const mapsUrl = (address: string, lat?: string | number | null, lng?: string | number | null) =>

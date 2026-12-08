@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { errorText, http, list, uuid } from '../api'
 import { CustomerField, type Picked } from '../customer'
-import { addDays, date, label, money, qty, r2, TRAN_TYPES } from '../format'
+import { addDays, date, label, money, PAY_MODES, qty, r2 } from '../format'
+import { ItemIcon } from '../icons'
 import type { Booking, Order, PriceMatrix } from '../types'
 import { Button, Chips, Empty, PrintButton, SearchBox, Sheet, Spinner, useToast } from '../ui'
 
@@ -143,6 +144,7 @@ export default function NewSale() {
       <div className="cart-lines">
         {!priced.length ? <Empty icon={<ShoppingBasket size={26} />} title="Cart is empty" text="Add items from the list." /> : priced.map((l) => (
           <div key={l.item_id} className={`cart-line ${l.priced ? '' : 'warn'}`}>
+            <ItemIcon icon={l.item?.icon} name={l.item?.item_name} size={24} />
             <div className="grow"><b>{l.item?.item_name ?? `#${l.item_id}`}</b><span className="muted small">{l.priced ? money(l.rate) : 'no price for this service'}</span></div>
             <div className="stepper">
               <button onClick={() => add(l.item_id, -1)} aria-label="Less"><Minus size={14} /></button>
@@ -166,7 +168,7 @@ export default function NewSale() {
               <input className="input input-sm" inputMode="decimal" placeholder="Paid now" aria-label="Paid now" value={paid} onChange={(e) => setPaid(e.target.value)} />
               <button type="button" className="chip chip-sm" onClick={() => setPaid(String(total))}>Full</button>
             </div>
-            <div className="chips chips-sm">{TRAN_TYPES.map((t) => <button type="button" key={t} className={`chip chip-sm ${mode === t ? 'on' : ''}`} onClick={() => setMode(t)}>{label(t)}</button>)}</div>
+            <div className="chips chips-sm">{PAY_MODES.map((t) => <button type="button" key={t} className={`chip chip-sm ${mode === t ? 'on' : ''}`} onClick={() => setMode(t)}>{label(t)}</button>)}</div>
             {mode !== 'CASH' && <input className="input input-sm" placeholder={`${label(mode)} reference (txn / slip / cheque no.)`} aria-label="Payment reference" value={ref} onChange={(e) => setRef(e.target.value)} />}
           </div>
         )}
@@ -199,6 +201,7 @@ export default function NewSale() {
               return (
                 <div key={i.item_id} className={`box ${n ? 'in-cart' : ''}`}>
                   <button className="box-tap" onClick={() => add(i.item_id)} aria-label={`Add ${i.item_name}`}>
+                    <ItemIcon icon={i.icon} name={i.item_name} size={30} />
                     <b>{i.item_name}</b>
                     {i.local_name && <span className="muted small">{i.local_name}</span>}
                     <span className="box-price">{money(matrix.rates[`${i.item_id}-${serviceId}`]?.rate)}</span>
