@@ -277,9 +277,11 @@ select.input { appearance: auto; }
   .rail-link.active { background: var(--brand-50); color: var(--brand); }
   .page { padding: 18px; }
   .cards { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
-  .cart-panel { display: flex; flex-direction: column; width: clamp(380px, 40vw, 540px); background: #fff; border-left: 1px solid var(--line); padding: 10px; overflow: auto; }
-  .cart-panel .cart { flex: 1; }
-  .cart-panel .cart-lines { flex: 1; min-height: 120px; overflow: auto; }
+  .cart-panel { display: flex; flex-direction: column; width: clamp(380px, 40vw, 540px); background: #fff; border-left: 1px solid var(--line); padding: 10px; overflow: hidden; min-height: 0; }
+  .cart-panel .cart { flex: 1; min-height: 0; }
+  /* only the cart lines scroll; customer on top and totals / Save at the bottom stay on screen */
+  .cart-panel .cart-lines { flex: 1 1 0; min-height: 120px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
+  .cart-panel .cart-foot { flex: none; }
   .catalog { padding-bottom: 0; }
   .boxes { grid-template-columns: repeat(6, 120px); }
   .sheet-backdrop { align-items: center; padding: 24px; }
@@ -317,3 +319,5 @@ select.input { appearance: auto; }
 tr.muted td { opacity: .55; }
 .table.ledger tfoot td { padding: 8px 12px; border-top: 2px solid var(--line); background: #f8fafc; }
 .prev-balance { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+/* phone checkout sheet: the cart lines get their own scroll box */
+.sheet .cart-lines { max-height: 38dvh; border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
