@@ -2,8 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { http, setExpiredHandler, tokens } from './api'
 import type { MenuModule, Profile, ScreenRight } from './types'
 
-/** Roles the POS is for. Others are told to use the main app. */
-export const POS_ROLES: Record<string, 'counter' | 'driver'> = { COUNTER_STAFF: 'counter', DRIVER: 'driver' }
+/** Roles the POS is for. Others are told to use the main app. Branch managers use the counter screens; what they
+ *  see follows their screen rights, like counter staff. */
+export const POS_ROLES: Record<string, 'counter' | 'driver'> = { COUNTER_STAFF: 'counter', BRANCH_MANAGER: 'counter', DRIVER: 'driver' }
 
 interface AuthState {
   user: Profile | null

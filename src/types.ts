@@ -2,7 +2,7 @@ export type Row = Record<string, any>
 export interface Page<T> { count: number; results: T[] }
 export interface ApiError { status: number; message: string; fieldErrors: Record<string, string> }
 
-export type Role = 'COUNTER_STAFF' | 'DRIVER'
+export type Role = 'COUNTER_STAFF' | 'BRANCH_MANAGER' | 'DRIVER'
 
 export interface Profile {
   user_id: number

@@ -33,6 +33,8 @@ interface Dash {
   kpis: { orders_today: number; billed_today: number; collected_today: number; open_orders: number; ready_to_deliver: number; outstanding_balance: number; pending_pickups: number; active_customers: number | null }
   status_counts: Record<string, number>
   payment_mix: { tran_type: string; amount: number; n: number }[]
+  /** today only: CASH, CARD, FARWAN, CHEQUE, then DISCOUNT */
+  collections_today?: { tran_type: string; amount: number; n: number }[]
   recent_orders: { order_id: number; order_no: string; customer_name: string; order_date: string; status: string; total_due: number; balance: number }[]
   upcoming_pickups: { booking_id: number; booking_date: string; booking_time: string; status: string; customer__customer_name: string; pickup_address: string | null }[]
 }
@@ -79,9 +81,9 @@ export function Dashboard() {
           ))}
         </div>
       </div>
-      {!!d.payment_mix.length && (
-        <div className="card"><b>Collections by mode</b>
-          <div className="chips">{d.payment_mix.map((p) => <span key={p.tran_type} className="chip chip-sm">{label(p.tran_type)} · {money(p.amount)} ({p.n})</span>)}</div>
+      {!!d.collections_today?.length && (
+        <div className="card"><b>Collections by mode today</b>
+          <div className="chips">{d.collections_today.map((p) => <span key={p.tran_type} className="chip chip-sm">{label(p.tran_type)} · {money(p.amount)} ({p.n})</span>)}</div>
         </div>
       )}
     </div>

@@ -50,6 +50,7 @@ export default function NewSale() {
   const [done, setDone] = useState<Order | null>(null)
   const [idem, setIdem] = useState(uuid)
   const [editing, setEditing] = useState<Order | null>(null)
+  const [prev, setPrev] = useState<{ count: number; total: number } | null>(null)
 
   useEffect(() => {
     http.get<PriceMatrix>('/prices/matrix/').then((m) => {
@@ -77,6 +78,17 @@ export default function NewSale() {
     if (!customer || editId) { setBookings([]); return }
     list<Booking>('/bookings/', { customer_id: customer.value, status: 'PICKED_UP', page_size: 20 }).then(setBookings).catch(() => setBookings([]))
   }, [customer, editId])
+
+  // previous balance: what the customer still owes on earlier orders, shown as soon as the customer is chosen
+  useEffect(() => {
+    if (editId) { setPrev(editing?.previous_unpaid ? { count: editing.previous_unpaid.count, total: Number(editing.previous_unpaid.total) } : null); return }
+    setPrev(null)
+    if (!customer) return
+    let live = true
+    http.get<{ count: number; total: number }>('/orders/previous-balance/', { customer_id: customer.value })
+      .then((r) => { if (live) setPrev({ count: r.count, total: Number(r.total) }) }).catch(() => {})
+    return () => { live = false }
+  }, [customer, editId, editing])
 
   const services = useMemo(() => (matrix?.services ?? []).filter((s) => matrix!.items.some((i) => matrix!.rates[`${i.item_id}-${s.service_type_id}`]?.active)), [matrix])
   const items = useMemo(() => {
@@ -136,6 +148,9 @@ export default function NewSale() {
     <div className="cart">
       {editing && <div className="edit-banner"><b>Editing {editing.order_no}</b><span className="muted small">Paid {money(editing.advance)} · payments are kept</span></div>}
       <CustomerField value={customer} disabled={!!editId} onChange={(c) => { setCustomer(c); setError('') }} />
+      {customer && prev && (prev.total > 0
+        ? <div className="warn-box prev-balance" role="status"><span>Previous balance{prev.count > 1 ? ` · ${prev.count} orders` : ''}</span><b>{money(prev.total)}</b></div>
+        : <span className="muted small">No previous balance</span>)}
       {!!bookings.length && (
         <div className="booking-link">
           <span className="muted small">Collected pickup:</span>
@@ -252,6 +267,7 @@ export default function NewSale() {
                 return d > 0 ? <><dt>Discount</dt><dd>{money(d)}</dd></> : null })()}
               <dt>Paid</dt><dd>{money(done.advance)}</dd>
               <dt>Balance</dt><dd><b>{money(done.balance)}</b></dd>
+              {Number(done.previous_unpaid?.total ?? 0) > 0 && <><dt>Previous balance</dt><dd className="due"><b>{money(done.previous_unpaid!.total)}</b></dd></>}
               <dt>Delivery</dt><dd>{date(done.delivery_on)}</dd>
             </dl>
           </div>

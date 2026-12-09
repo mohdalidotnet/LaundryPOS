@@ -133,7 +133,7 @@ function Shell() {
   if (!mode) {
     return (
       <div className="login"><div className="login-card">
-        <Empty title="This app is for counter staff and drivers" text={`Signed in as ${user?.username} (${user?.role_code}). Use the main FreshFold app for this role.`} />
+        <Empty title="This app is for counter staff, branch managers and drivers" text={`Signed in as ${user?.username} (${user?.role_code}). Use the main FreshFold app for this role.`} />
         <Button variant="secondary" block icon={<LogOut size={18} />} onClick={logout}>Sign out</Button>
       </div></div>
     )
@@ -152,7 +152,7 @@ function Shell() {
       <div className="main">
         <header className="topbar">
           <span className="brand-mark topbar-brand">FF</span>
-          <div className="who"><b>{user?.user_full_name}</b><span className="muted small">{user?.tenant_name ?? ''}{mode === 'driver' ? ' · Driver' : ' · Counter'}</span></div>
+          <div className="who"><b>{user?.user_full_name}</b><span className="muted small">{user?.tenant_name ?? ''}{mode === 'driver' ? ' · Driver' : user?.role_code === 'BRANCH_MANAGER' ? ' · Manager' : ' · Counter'}</span></div>
           <span className="grow" />
           <button className="icon-btn topbar-logout" onClick={logout} aria-label="Sign out"><LogOut size={20} /></button>
         </header>

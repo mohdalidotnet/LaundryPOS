@@ -305,3 +305,4 @@ select.input { appearance: auto; }
 .reminder-item:hover { background: var(--brand-50); }
 tr.muted td { opacity: .55; }
 .table.ledger tfoot td { padding: 8px 12px; border-top: 2px solid var(--line); background: #f8fafc; }
+.prev-balance { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
