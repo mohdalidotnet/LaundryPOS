@@ -111,7 +111,7 @@ export function Prices() {
         <table className="table">
           <thead><tr><th>Item</th>{services.map((s) => <th key={s.service_type_id} className="num">{s.service_type_name}</th>)}</tr></thead>
           <tbody>{items.map((i) => (
-            <tr key={i.item_id}><td><b>{i.item_name}</b>{i.local_name && <div className="muted small">{i.local_name}</div>}</td>
+            <tr key={i.item_id}><td><b>{i.item_name}</b>{i.dynamic_price && <> <span className="pill pill-warn">Dynamic</span></>}{i.local_name && <div className="muted small">{i.local_name}</div>}</td>
               {services.map((s) => { const r = m.rates[`${i.item_id}-${s.service_type_id}`]; return <td key={s.service_type_id} className="num">{r?.active ? money(r.rate) : '—'}</td> })}</tr>
           ))}</tbody>
         </table>

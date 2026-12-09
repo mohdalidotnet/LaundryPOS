@@ -321,3 +321,7 @@ tr.muted td { opacity: .55; }
 .prev-balance { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 /* phone checkout sheet: the cart lines get their own scroll box */
 .sheet .cart-lines { max-height: 38dvh; border: 1px solid var(--line); border-radius: 10px; padding: 4px; }
+.pill-warn { background: var(--warn-50); color: var(--warn); }
+/* dynamic price: rate typed on the cart line */
+.rate-edit { display: flex; align-items: center; gap: 4px; }
+.rate-edit input { width: 72px; height: 26px; padding: 0 6px; border: 1px solid var(--warn); border-radius: 6px; background: var(--warn-50); font: inherit; font-weight: 600; text-align: right; }

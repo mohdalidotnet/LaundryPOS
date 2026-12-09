@@ -9,13 +9,14 @@ import type { Booking, Order, PriceMatrix } from '../types'
 import { Button, Chips, Empty, PrintButton, SearchBox, Sheet, Spinner, useToast, WhatsAppButton } from '../ui'
 
 /** One cart line. An order has one service type (the backend enforces it); changing the service re-prices every line. */
-interface Line { item_id: number; nos: number }
+interface Line { item_id: number; nos: number; nosText?: string; rate?: string }
 
-/** Same formula as the backend: base ± service adjustment, then the item's tax. */
-function price(m: PriceMatrix, item_id: number, service_id: number, nos: number) {
+/** Same formula as the backend: base ± service adjustment, then the item's tax.
+ *  Dynamic price items use the rate typed on the line (typed) instead of the price list rate. */
+function price(m: PriceMatrix, item_id: number, service_id: number, nos: number, typed?: string) {
   const item = m.items.find((i) => i.item_id === item_id)
   const svc = m.services.find((s) => s.service_type_id === service_id)
-  const rate = Number(m.rates[`${item_id}-${service_id}`]?.rate ?? 0)
+  const rate = item?.dynamic_price && typed !== undefined ? Number(typed) || 0 : Number(m.rates[`${item_id}-${service_id}`]?.rate ?? 0)
   const base = r2(nos * rate)
   const adj = r2((base * (Number(svc?.extra_percent ?? 0) - Number(svc?.reduction_percent ?? 0))) / 100)
   const tax = r2(((base + adj) * Number(item?.tax_percent ?? 0)) / 100)
@@ -66,7 +67,7 @@ export default function NewSale() {
     http.get<Order>(`/orders/${editId}/`).then((o) => {
       setEditing(o)
       setCustomer({ value: o.customer_id, label: `${o.customer_name} · ${o.customer_mobile ?? ''}` })
-      setLines((o.details ?? []).map((d) => ({ item_id: d.item_id, nos: Number(d.nos) })))
+      setLines((o.details ?? []).map((d) => ({ item_id: d.item_id, nos: Number(d.nos), rate: String(Number(d.unit_price)) })))
       if (o.details?.[0]) setServiceId(o.details[0].service_type_id)
       setDeliveryOn(o.delivery_on ?? addDays(2))
     }).catch((e) => setLoadError(errorText(e)))
@@ -98,18 +99,27 @@ export default function NewSale() {
       .filter((i) => !needle || [i.item_name, i.local_name, i.item_code].some((x) => x?.toLowerCase().includes(needle)))
   }, [matrix, serviceId, q])
 
-  const priced = useMemo(() => (matrix && serviceId ? lines.map((l) => ({ ...l, ...price(matrix, l.item_id, serviceId, l.nos), item: matrix.items.find((i) => i.item_id === l.item_id) })) : []), [lines, matrix, serviceId])
+  const priced = useMemo(() => (matrix && serviceId ? lines.map((l) => ({ ...l, ...price(matrix, l.item_id, serviceId, l.nos, l.rate), item: matrix.items.find((i) => i.item_id === l.item_id) })) : []), [lines, matrix, serviceId])
   const total = r2(priced.reduce((t, l) => t + l.cost, 0))
   const pieces = r2(lines.reduce((t, l) => t + l.nos, 0))
   const unpriced = priced.filter((l) => !l.priced)
 
   const add = (item_id: number, by = 1) => setLines((ls) => {
     const found = ls.find((l) => l.item_id === item_id)
-    if (!found) return by > 0 ? [...ls, { item_id, nos: by }] : ls
+    if (!found) {
+      if (by <= 0) return ls
+      // dynamic price: start from the price list rate (empty when it is 0, so the counter types it)
+      const dyn = matrix?.items.find((i) => i.item_id === item_id)?.dynamic_price
+      const listRate = Number(matrix?.rates[`${item_id}-${serviceId}`]?.rate ?? 0)
+      return [...ls, { item_id, nos: by, ...(dyn ? { rate: listRate > 0 ? String(listRate) : '' } : {}) }]
+    }
     const nos = r2(found.nos + by)
-    return nos <= 0 ? ls.filter((l) => l !== found) : ls.map((l) => (l === found ? { ...l, nos } : l))
+    return nos <= 0 ? ls.filter((l) => l !== found) : ls.map((l) => (l === found ? { ...l, nos, nosText: undefined } : l))
   })
-  const setNos = (l: Line, v: string) => setLines((ls) => ls.map((x) => (x.item_id === l.item_id ? { ...x, nos: Number(v) || 0 } : x)))
+  /** decimal quantity: keep what is typed ("1.", "0.5") and use its number */
+  const decimal = (v: string) => { const t = v.replace(/[^0-9.]/g, ''); const i = t.indexOf('.'); return i < 0 ? t : t.slice(0, i + 1) + t.slice(i + 1).replace(/\./g, '') }
+  const setNos = (item_id: number, v: string) => { const t = decimal(v); setLines((ls) => ls.map((x) => (x.item_id === item_id ? { ...x, nos: Number(t) || 0, nosText: t } : x))) }
+  const setRate = (item_id: number, v: string) => { const t = decimal(v); setLines((ls) => ls.map((x) => (x.item_id === item_id ? { ...x, rate: t } : x))) }
   const reset = () => { setLines([]); setCustomer(null); setPaid(''); setDiscount(''); setMode('CASH'); setRef(''); setDeliveryOn(addDays(2)); setError(''); setIdem(uuid()); setCartOpen(false) }
 
   const save = async () => {
@@ -117,13 +127,16 @@ export default function NewSale() {
     if (!customer) return setError('Choose the customer.')
     if (!lines.length) return setError('Add at least one item.')
     if (lines.some((l) => !(l.nos > 0))) return setError('Every quantity must be more than zero.')
+    const noRate = priced.filter((l) => l.item?.dynamic_price && !(l.rate > 0))
+    if (noRate.length) return setError(`Enter the rate for ${noRate.map((l) => l.item?.item_name ?? `#${l.item_id}`).join(', ')} (dynamic price).`)
     if (unpriced.length) return setError(`No price for ${unpriced.map((l) => l.item?.item_name ?? `#${l.item_id}`).join(', ')} with this service. Remove them or change the service.`)
     const amount = Number(paid || 0)
     const disc = editId ? 0 : Number(discount || 0)
     if (!editId && (amount < 0 || amount > total)) return setError('Paid amount must be between 0 and the total.')
     if (!editId && (disc < 0 || amount + disc > total + 0.001)) return setError('Paid + discount cannot be more than the total.')
     setSaving(true)
-    const itemsBody = lines.map((l) => ({ item_id: l.item_id, service_type_id: serviceId, nos: l.nos }))
+    const itemsBody = lines.map((l) => ({ item_id: l.item_id, service_type_id: serviceId, nos: l.nos,
+      ...(matrix?.items.find((i) => i.item_id === l.item_id)?.dynamic_price ? { rate: Number(l.rate) || 0 } : {}) }))
     try {
       const order = editId
         ? await http.put<Order>(`/orders/${editId}/items/`, { items: itemsBody, delivery_on: deliveryOn || null })
@@ -163,10 +176,13 @@ export default function NewSale() {
         {!priced.length ? <Empty icon={<ShoppingBasket size={26} />} title="Cart is empty" text="Add items from the list." /> : priced.map((l) => (
           <div key={l.item_id} className={`cart-line ${l.priced ? '' : 'warn'}`}>
             <ItemIcon icon={l.item?.icon} name={l.item?.item_name} size={32} />
-            <div className="grow"><b>{l.item?.item_name ?? `#${l.item_id}`}</b><span className="muted small">{l.priced ? money(l.rate) : 'no price for this service'}</span></div>
+            <div className="grow"><b>{l.item?.item_name ?? `#${l.item_id}`}</b>
+              {l.item?.dynamic_price && l.priced
+                ? <label className="rate-edit small"><span className="muted">Rate</span><input inputMode="decimal" placeholder="0.00" value={lines.find((x) => x.item_id === l.item_id)?.rate ?? ''} onChange={(e) => setRate(l.item_id, e.target.value)} aria-label={`${l.item?.item_name} rate`} /></label>
+                : <span className="muted small">{l.priced ? money(l.rate) : 'no price for this service'}</span>}</div>
             <div className="stepper">
               <button onClick={() => add(l.item_id, -1)} aria-label="Less"><Minus size={14} /></button>
-              <input inputMode="decimal" value={l.nos} onChange={(e) => setNos(l, e.target.value)} aria-label={`${l.item?.item_name} quantity`} />
+              <input inputMode="decimal" value={l.nosText ?? String(l.nos)} onChange={(e) => setNos(l.item_id, e.target.value)} aria-label={`${l.item?.item_name} quantity`} />
               <button onClick={() => add(l.item_id, 1)} aria-label="More"><Plus size={14} /></button>
             </div>
             <b className="amount">{money(l.cost)}</b>
@@ -229,7 +245,7 @@ export default function NewSale() {
                     <ItemIcon icon={i.icon} name={i.item_name} size={44} />
                     <b>{i.item_name}</b>
                     {i.local_name && <span className="muted small">{i.local_name}</span>}
-                    <span className="box-price">{money(matrix.rates[`${i.item_id}-${serviceId}`]?.rate)}</span>
+                    <span className="box-price">{i.dynamic_price && !Number(matrix.rates[`${i.item_id}-${serviceId}`]?.rate) ? 'Dynamic' : money(matrix.rates[`${i.item_id}-${serviceId}`]?.rate)}</span>
                   </button>
                   {n ? (
                     <div className="box-qty">

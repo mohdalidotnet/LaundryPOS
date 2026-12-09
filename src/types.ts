@@ -18,7 +18,7 @@ export interface Profile {
 export interface ScreenRight { ui_path: string; can_view: boolean; can_add: boolean; can_edit: boolean; can_delete: boolean }
 export interface MenuModule { screens: ScreenRight[] }
 
-export interface PriceItem { item_id: number; item_code: string; item_name: string; local_name: string | null; tax_percent: number; show_order?: number; icon?: string | null }
+export interface PriceItem { item_id: number; item_code: string; item_name: string; local_name: string | null; tax_percent: number; show_order?: number; icon?: string | null; dynamic_price?: boolean }
 export interface PriceService { service_type_id: number; service_type_name: string; service_local_name: string | null; extra_percent: number; reduction_percent: number }
 export interface PriceMatrix { items: PriceItem[]; services: PriceService[]; rates: Record<string, { rate: number; active: boolean }> }
 

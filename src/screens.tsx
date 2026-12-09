@@ -330,7 +330,8 @@ export const itemsConfig: ResourceConfig = {
   columns: [
     { key: 'show_order', header: 'Order', align: 'right' },
     { key: 'item_name', header: 'Item', primary: true, render: (r) => <div className="row"><ItemIcon icon={r.icon} name={r.item_name} size={34} />{title(r.item_name, [r.item_code, r.local_name].filter(Boolean).join(' · '))}</div> },
-    moneyCol('cost', 'Cost'), { key: 'tax_percent', header: 'Tax %', align: 'right' }, activeCol,
+    moneyCol('cost', 'Cost'), { key: 'tax_percent', header: 'Tax %', align: 'right' },
+    { key: 'dynamic_price', header: 'Price', render: (r) => (r.dynamic_price ? <span className="pill pill-warn">Dynamic</span> : <span className="muted small">Fixed</span>) }, activeCol,
   ],
   fields: [
     { name: 'item_code', label: 'Item code', uppercase: true, readOnlyOnEdit: true, placeholder: 'Auto', help: 'Leave empty: numbered automatically' }, { name: 'item_name', label: 'Item name', required: true },
@@ -340,6 +341,7 @@ export const itemsConfig: ResourceConfig = {
     { name: 'cost', label: 'Cost', type: 'decimal', required: true, defaultValue: 0 },
     { name: 'tax_percent', label: 'Tax %', type: 'decimal', required: true, defaultValue: 0 },
     { name: 'icon', label: 'Icon / picture', type: 'icon', iconFor: 'item_name' },
+    { name: 'dynamic_price', label: 'Dynamic price (rate typed on the sale; price list rate may be 0)', type: 'switch', defaultValue: false },
     active,
   ],
   toolbar: (reload) => <FillLocalNames reload={reload} />,
