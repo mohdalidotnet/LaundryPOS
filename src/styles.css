@@ -139,10 +139,11 @@ textarea.input { resize: vertical; }
 .pick-list button:hover { background: var(--brand-50); }
 
 /* ---------------------------------------------------------------- new sale */
-.sale { height: 100%; display: flex; }
-.catalog { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-bottom: 90px; }
+.sale { height: 100%; min-height: 0; display: flex; }
+/* item list scrolls on its own (up/down, and sideways when the boxes do not fit); search and service types stay on top */
+.catalog { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding-bottom: 90px; overflow: auto; overscroll-behavior: contain; }
 .catalog-top { display: grid; gap: 8px; padding: 8px 12px; background: var(--bg); position: sticky; top: 0; z-index: 2; }
-.boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; padding: 0 12px 12px; align-content: start; }
+.boxes { min-width: 248px; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; padding: 0 12px 12px; align-content: start; }
 .box { position: relative; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; }
 .box.in-cart { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
 .box-tap { flex: 1; display: grid; gap: 1px; align-content: start; min-height: 64px; padding: 7px 8px; border: 0; background: transparent; text-align: left; }
@@ -160,7 +161,9 @@ textarea.input { resize: vertical; }
 .customer-chip { display: flex; align-items: center; gap: 10px; min-height: 42px; width: 100%; padding: 0 14px; border-radius: 12px; border: 1px solid var(--brand); background: var(--brand-50); color: var(--brand); text-align: left; }
 .customer-chip b { flex: 1; color: var(--text); }
 .booking-link { display: grid; gap: 6px; }
-.cart-lines { display: grid; gap: 4px; align-content: start; overflow-x: hidden; }
+/* cart lines scroll up/down when many items are added, and sideways on a narrow cart */
+.cart-lines { display: grid; gap: 4px; align-content: start; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.cart-line { min-width: 340px; }
 .cart-line { display: flex; align-items: center; gap: 4px; padding: 3px 2px 3px 8px; border-radius: 10px; background: #f8fafc; font-size: 14px; }
 .cart-line .icon-btn { width: 30px; height: 32px; flex: none; }
 .cart-line .grow .small { font-size: 12px; }
@@ -270,7 +273,8 @@ select.input { appearance: auto; }
   .cards { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
   .cart-panel { display: flex; flex-direction: column; width: clamp(380px, 40vw, 540px); background: #fff; border-left: 1px solid var(--line); padding: 10px; overflow: auto; }
   .cart-panel .cart { flex: 1; }
-  .cart-panel .cart-lines { flex: 1; overflow: auto; }
+  .cart-panel .cart-lines { flex: 1; min-height: 120px; overflow: auto; }
+  .catalog { padding-bottom: 12px; }
   .sheet-backdrop { align-items: center; padding: 24px; }
   .sheet { width: min(100%, 480px); border-radius: 20px; max-height: 88dvh; }
   .sheet-wide { width: min(100%, 720px); }
