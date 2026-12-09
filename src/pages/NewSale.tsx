@@ -219,6 +219,7 @@ export default function NewSale() {
           </div>
         </div>
         {!items.length ? <Empty title="No items" text={q ? 'Nothing matches the search.' : 'No prices for this service.'} /> : (
+          <div className="boxes-scroll" aria-label="Item price list">
           <div className="boxes">
             {items.map((i) => {
               const n = lines.find((l) => l.item_id === i.item_id)?.nos
@@ -240,6 +241,7 @@ export default function NewSale() {
                 </div>
               )
             })}
+          </div>
           </div>
         )}
       </section>
