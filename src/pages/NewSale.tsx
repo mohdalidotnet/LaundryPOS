@@ -118,7 +118,8 @@ export default function NewSale() {
   })
   /** decimal quantity: keep what is typed ("1.", "0.5") and use its number */
   const decimal = (v: string) => { const t = v.replace(/[^0-9.]/g, ''); const i = t.indexOf('.'); return i < 0 ? t : t.slice(0, i + 1) + t.slice(i + 1).replace(/\./g, '') }
-  const setNos = (item_id: number, v: string) => { const t = decimal(v); setLines((ls) => ls.map((x) => (x.item_id === item_id ? { ...x, nos: Number(t) || 0, nosText: t } : x))) }
+  // quantity: decimals only for items marked Dynamic sized, whole numbers for the others
+  const setNos = (item_id: number, v: string) => { const t = matrix?.items.find((i) => i.item_id === item_id)?.dynamic_sized ? decimal(v) : v.replace(/[^0-9]/g, ''); setLines((ls) => ls.map((x) => (x.item_id === item_id ? { ...x, nos: Number(t) || 0, nosText: t } : x))) }
   const setRate = (item_id: number, v: string) => { const t = decimal(v); setLines((ls) => ls.map((x) => (x.item_id === item_id ? { ...x, rate: t } : x))) }
   const reset = () => { setLines([]); setCustomer(null); setPaid(''); setDiscount(''); setMode('CASH'); setRef(''); setDeliveryOn(addDays(2)); setError(''); setIdem(uuid()); setCartOpen(false) }
 
@@ -127,6 +128,8 @@ export default function NewSale() {
     if (!customer) return setError('Choose the customer.')
     if (!lines.length) return setError('Add at least one item.')
     if (lines.some((l) => !(l.nos > 0))) return setError('Every quantity must be more than zero.')
+    const notWhole = priced.filter((l) => !Number.isInteger(l.nos) && !l.item?.dynamic_sized)
+    if (notWhole.length) return setError(`Quantity of ${notWhole.map((l) => l.item?.item_name ?? `#${l.item_id}`).join(', ')} must be a whole number.`)
     const noRate = priced.filter((l) => l.item?.dynamic_price && !(l.rate > 0))
     if (noRate.length) return setError(`Enter the rate for ${noRate.map((l) => l.item?.item_name ?? `#${l.item_id}`).join(', ')} (dynamic price).`)
     if (unpriced.length) return setError(`No price for ${unpriced.map((l) => l.item?.item_name ?? `#${l.item_id}`).join(', ')} with this service. Remove them or change the service.`)
@@ -182,7 +185,7 @@ export default function NewSale() {
                 : <span className="muted small">{l.priced ? money(l.rate) : 'no price for this service'}</span>}</div>
             <div className="stepper">
               <button onClick={() => add(l.item_id, -1)} aria-label="Less"><Minus size={14} /></button>
-              <input inputMode="decimal" value={l.nosText ?? String(l.nos)} onChange={(e) => setNos(l.item_id, e.target.value)} aria-label={`${l.item?.item_name} quantity`} />
+              <input inputMode={l.item?.dynamic_sized ? 'decimal' : 'numeric'} title={l.item?.dynamic_sized ? 'Dynamic sized: decimals allowed' : 'Whole number'} value={l.nosText ?? String(l.nos)} onChange={(e) => setNos(l.item_id, e.target.value)} aria-label={`${l.item?.item_name} quantity`} />
               <button onClick={() => add(l.item_id, 1)} aria-label="More"><Plus size={14} /></button>
             </div>
             <b className="amount">{money(l.cost)}</b>
